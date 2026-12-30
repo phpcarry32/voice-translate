@@ -70,18 +70,7 @@ const PREPARE: &str = r#"((name) => {
       .replace(/\\+u([0-9a-f]{4})/gi, (_, c) => String.fromCharCode(parseInt(c, 16)))
       .toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
     const send = XMLHttpRequest.prototype.send;
-    window.__vtLog = [];
-    const kind = b => Object.prototype.toString.call(b) + ' ' + String(b).slice(0, 700);
-    const f0 = window.fetch;
-    window.fetch = function (u, o) {
-      window.__vtLog.push(['fetch', String(u && u.url || u).slice(0, 200), kind(o && o.body), Math.round(performance.now())]);
-      return f0.apply(this, arguments);
-    };
-    const b0 = navigator.sendBeacon;
-    navigator.sendBeacon = function (u, d) { window.__vtLog.push(['beacon', String(u).slice(0, 80)]); return b0.apply(this, arguments); };
     XMLHttpRequest.prototype.send = function (body) {
-      window.__vtLog.push(['xhr', kind(body), Math.round(performance.now())]);
-      this.addEventListener('loadend', () => window.__vtLog.push(['done', String(this.responseURL).slice(0, 120), Math.round(performance.now())]));
       if (typeof body === 'string') {
         let text = body.replace(/\+/g, ' ');
         try { text = decodeURIComponent(text); } catch {}
