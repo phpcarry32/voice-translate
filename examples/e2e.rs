@@ -591,6 +591,7 @@ mod win {
             t.shot("added");
             let text = settled_text(edit);
             println!("  Notepad: {text}");
+            println!("DIAG {}", std::fs::read_to_string("C:/vt-diag.txt").unwrap_or_default());
             t.check("en-bn: Bangla text in Notepad", ok && bangla(&text) > 15);
             t.check("en-bn: inserted once", text.matches("সকাল").count() == 1);
         }

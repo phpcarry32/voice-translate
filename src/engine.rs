@@ -278,6 +278,10 @@ impl Worker {
             let waited = now.duration_since(stopped);
             if snap.mic != Mic::On || waited > LATE_WORDS {
                 if let Some(text) = settler.settled(now) {
+                    let d = self.browser()?.client.eval(
+                        "JSON.stringify({r: window.__vtLog, q: window.__voiceTranslateRequests, p: performance.getEntriesByType('resource').slice(-25).map(e => [e.initiatorType, e.name.slice(0, 160), Math.round(e.startTime), Math.round(e.responseEnd)]), now: Math.round(performance.now())})",
+                    );
+                    let _ = std::fs::write("C:/vt-diag.txt", format!("{d:?}"));
                     self.emit(EngineEvent::Final {
                         source: settler.source().to_owned(),
                         text: text.to_owned(),
