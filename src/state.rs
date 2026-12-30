@@ -14,6 +14,7 @@ pub enum Problem {
     ChromeFailed,
     ChromeClosed,
     NoMicrophone,
+    ChosenMicMissing,
     MicBlockedByWindows,
     MicBlockedInChrome,
     NoSpeech,
@@ -29,11 +30,12 @@ impl Problem {
             Problem::ChromeFailed => "Chrome did not start",
             Problem::ChromeClosed => "The Chrome window was closed",
             Problem::NoMicrophone => "No microphone found",
+            Problem::ChosenMicMissing => "Microphone not connected",
             Problem::MicBlockedByWindows => "Windows blocks the microphone",
             Problem::MicBlockedInChrome => "Voice input did not start",
             Problem::NoSpeech => "No speech heard",
             Problem::Offline => "No internet connection",
-            Problem::PageChanged => "Google Translate looks different",
+            Problem::PageChanged => "Google changed its page",
             Problem::TranslationTimeout => "No translation arrived",
         }
     }
@@ -41,16 +43,13 @@ impl Problem {
     pub fn hint(self) -> &'static str {
         match self {
             Problem::ChromeMissing => "Install Google Chrome, then try again.",
-            Problem::ChromeFailed => "Restart your computer or reinstall Chrome, then try again.",
+            Problem::ChromeFailed => "Restart the computer or reinstall Chrome.",
             Problem::ChromeClosed => "Press the microphone to open it again.",
             Problem::NoMicrophone => "Connect a microphone and try again.",
-            Problem::MicBlockedByWindows => {
-                "Turn on microphone access for desktop apps in Windows privacy settings."
-            }
-            Problem::MicBlockedInChrome => {
-                "Another app may be using the microphone. Check it, then try again."
-            }
-            Problem::NoSpeech => "Check that the right microphone is selected, then speak again.",
+            Problem::ChosenMicMissing => "Connect it, or choose another one in the settings.",
+            Problem::MicBlockedByWindows => "Allow desktop apps in Windows privacy settings.",
+            Problem::MicBlockedInChrome => "Another app may be using the microphone.",
+            Problem::NoSpeech => "Check the microphone in the settings.",
             Problem::Offline => "Check your connection and try again.",
             Problem::PageChanged => "Voice Translate may need an update.",
             Problem::TranslationTimeout => "Check your connection and try again.",
@@ -99,6 +98,8 @@ pub enum EngineEvent {
 pub enum Event {
     /// Microphone button, hotkey or tray command.
     Toggle(Option<Target>),
+    /// The stop shortcut: finishes a recording, does nothing otherwise.
+    Stop,
     Cancel,
     SetMode(Mode),
     /// Something the browser engine reported, with the session it belongs to.
@@ -180,6 +181,11 @@ impl Machine {
                     })
                 }
             },
+            Event::Stop if self.phase == Phase::Listening => {
+                self.phase = Phase::Translating;
+                Some(Effect::Stop)
+            }
+            Event::Stop => None,
             Event::Cancel => self.phase.is_active().then(|| self.cancel()).flatten(),
             Event::SetMode(mode) => {
                 // Changing languages half way would mix two recordings.
@@ -307,6 +313,20 @@ mod tests {
         m.handle(Event::Dismiss);
         assert_eq!(m.phase, Phase::Ready);
         assert_eq!(m.last_text(), Some("হাই"));
+    }
+
+    #[test]
+    fn stop_key_only_finishes_a_recording() {
+        let mut m = started(Some(7));
+        assert_eq!(m.handle(Event::Stop), None);
+        assert_eq!(m.phase, Phase::Starting);
+        m.handle(Event::Engine(1, EngineEvent::Listening));
+        assert_eq!(m.handle(Event::Stop), Some(Effect::Stop));
+        assert_eq!(m.handle(Event::Stop), None);
+        assert_eq!(m.phase, Phase::Translating);
+        m.handle(Event::Cancel);
+        assert_eq!(m.handle(Event::Stop), None);
+        assert_eq!(m.phase, Phase::Ready);
     }
 
     #[test]

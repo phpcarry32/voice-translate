@@ -73,6 +73,7 @@ impl Run {
         self.engine.send(engine::Command::Start {
             session,
             mode: Mode::EnBn,
+            microphone: None,
         });
     }
 
@@ -218,6 +219,7 @@ fn missing_chrome_is_reported() {
     engine.send(engine::Command::Start {
         session: 1,
         mode: Mode::BnBn,
+        microphone: None,
     });
     assert_eq!(events.recv(), Ok(E::Starting));
     assert_eq!(events.recv(), Ok(E::Failed(Problem::ChromeMissing)));

@@ -43,6 +43,8 @@ pub struct Gpu {
     d3d: ID3D11Device,
     pub dc: ID2D1DeviceContext,
     pub text: IDWriteFactory,
+    /// Drawn by the processor, as on many virtual machines.
+    pub software: bool,
 }
 
 impl Gpu {
@@ -70,7 +72,10 @@ impl Gpu {
             let dc = d2d.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             // ClearType needs an opaque background.
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let adapter = dxgi.GetAdapter()?.GetDesc()?;
             Ok(Self {
+                // Microsoft Basic Render Driver.
+                software: (adapter.VendorId, adapter.DeviceId) == (0x1414, 0x8C),
                 d3d,
                 dc,
                 text: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
@@ -178,7 +183,11 @@ impl Glass {
             let root = compositor.CreateContainerVisual()?;
             target.SetRoot(&root)?;
             let backdrop = compositor.CreateSpriteVisual()?;
-            backdrop.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
+            // Without a graphics card Windows paints the blur black. Plain
+            // transparency still works there.
+            if !gpu.software {
+                backdrop.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
+            }
             let surface = compositor
                 .cast::<ICompositorInterop>()?
                 .CreateCompositionSurfaceForSwapChain(&chain)?;

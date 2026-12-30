@@ -4,15 +4,26 @@ use crate::{hotkey::Hotkey, mode::Mode};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
-pub const MIN_W: f32 = 300.0;
-pub const MIN_H: f32 = 340.0;
-pub const MAX_W: f32 = 680.0;
-pub const MAX_H: f32 = 760.0;
-pub const DEFAULT_W: f32 = 360.0;
-pub const DEFAULT_H: f32 = 420.0;
-pub const PILL_W: f32 = 268.0;
-pub const PILL_H: f32 = 64.0;
-pub const MIN_OPACITY: f32 = 0.35;
+pub const MIN_W: f32 = 280.0;
+pub const MIN_H: f32 = 122.0;
+pub const MAX_W: f32 = 560.0;
+pub const MAX_H: f32 = 320.0;
+pub const DEFAULT_W: f32 = 320.0;
+pub const DEFAULT_H: f32 = 132.0;
+pub const PILL_W: f32 = 172.0;
+pub const PILL_H: f32 = 52.0;
+/// The settings need more room than the widget; it grows while they are open.
+pub const SETTINGS_W: f32 = 320.0;
+pub const SETTINGS_H: f32 = 448.0;
+pub const MIN_OPACITY: f32 = 0.6;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Microphone {
+    /// Identifier Windows gives the device.
+    pub id: String,
+    /// Name Windows and Chrome both show.
+    pub name: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -24,10 +35,16 @@ pub struct Settings {
     pub position: Option<(i32, i32)>,
     /// Full panel size in device independent pixels.
     pub size: (f32, f32),
-    /// Strength of the dark tint, 0.35 to 1.
+    /// Strength of the dark tint, 0.6 to 1.
     pub opacity: f32,
-    /// Empty turns the hotkey off.
-    pub hotkey: String,
+    /// Starts a recording, and ends it too. Empty turns it off.
+    pub start_key: String,
+    /// Ends a recording; only active while recording. Empty turns it off.
+    pub stop_key: String,
+    /// `None` follows the Windows default.
+    pub microphone: Option<Microphone>,
+    /// Type a space after the text, so the next sentence does not stick to it.
+    pub space_after: bool,
     pub check_updates: bool,
 }
 
@@ -39,8 +56,11 @@ impl Default for Settings {
             compact: false,
             position: None,
             size: (DEFAULT_W, DEFAULT_H),
-            opacity: 0.72,
-            hotkey: Hotkey::DEFAULT.to_string(),
+            opacity: 0.92,
+            start_key: Hotkey::DEFAULT.to_string(),
+            stop_key: Hotkey::DEFAULT_STOP.to_string(),
+            microphone: None,
+            space_after: true,
             check_updates: true,
         }
     }
@@ -69,8 +89,12 @@ impl Settings {
     fn sanitized(mut self) -> Self {
         self.size = clamp_size(self.size.0, self.size.1);
         self.opacity = self.opacity.clamp(MIN_OPACITY, 1.0);
-        if !self.hotkey.is_empty() && Hotkey::parse(&self.hotkey).is_none() {
-            self.hotkey = Hotkey::DEFAULT.to_string();
+        let start = Hotkey::parse(&self.start_key);
+        if !self.start_key.is_empty() && !start.is_some_and(Hotkey::is_global) {
+            self.start_key = Hotkey::DEFAULT.to_string();
+        }
+        if !self.stop_key.is_empty() && Hotkey::parse(&self.stop_key).is_none() {
+            self.stop_key = Hotkey::DEFAULT_STOP.to_string();
         }
         self
     }
@@ -148,6 +172,10 @@ mod tests {
             mode: Mode::BnEn,
             position: Some((-500, 20)),
             always_on_top: false,
+            microphone: Some(Microphone {
+                id: "{0.0.1}".into(),
+                name: "মাইক".into(),
+            }),
             ..Settings::default()
         };
         s.save(&path).unwrap();
@@ -157,14 +185,15 @@ mod tests {
         assert_eq!(Settings::load(&path), Settings::default());
         fs::write(
             &path,
-            r#"{"mode":"bn-bn","size":[9,9999],"opacity":0,"hotkey":"V","future":1}"#,
+            r#"{"mode":"bn-bn","size":[9,9999],"opacity":0,"start_key":"V","stop_key":"Nope","future":1}"#,
         )
         .unwrap();
         let s = Settings::load(&path);
         assert_eq!(s.mode, Mode::BnBn);
         assert_eq!(s.size, (MIN_W, MAX_H));
         assert_eq!(s.opacity, MIN_OPACITY);
-        assert_eq!(s.hotkey, "Ctrl+Alt+Space");
+        assert_eq!(s.start_key, "Ctrl+Alt+Space");
+        assert_eq!(s.stop_key, "Space");
         fs::remove_dir_all(dir).unwrap();
     }
 

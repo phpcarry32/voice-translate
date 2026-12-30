@@ -14,7 +14,10 @@ mod win {
     use voice_translate::{
         layout::Hit,
         mode::Mode,
-        settings::{DEFAULT_H, DEFAULT_W, MAX_H, MAX_W, MIN_H, MIN_W, PILL_H, PILL_W},
+        settings::{
+            DEFAULT_H, DEFAULT_W, MAX_H, MAX_W, MIN_H, MIN_W, PILL_H, PILL_W, SETTINGS_H,
+            SETTINGS_W,
+        },
         state::{Phase, Problem},
         update::Release,
         version::Version,
@@ -55,15 +58,20 @@ mod win {
             levels: &[],
             pinned: true,
             hover: None,
+            inside: false,
             pressed: false,
             reduced_motion: false,
-            opacity: 0.72,
+            opacity: 0.92,
             notice: None,
-            hotkey: "Ctrl+Alt+Space",
-            capturing_hotkey: false,
+            start_key: "Ctrl+Alt+Space",
+            stop_key: "Space",
+            capturing: None,
+            microphone: "Windows default",
+            space_after: true,
             autostart: false,
             auto_update: true,
             update: &Status::Idle,
+            offer_update: false,
             recent: vec![],
         }
     }
@@ -187,7 +195,7 @@ mod win {
 
         sheet.save(
             "states",
-            4,
+            3,
             &[
                 panel(view(Phase::Ready, 0.0)),
                 panel(view(Phase::Starting, 0.6)),
@@ -197,38 +205,42 @@ mod win {
                 panel(view(Phase::Held, 1.0)),
                 panel(view(Phase::Attention, 1.0)),
                 panel(view(Phase::Error(Problem::ChromeMissing), 1.0)),
+                panel(View {
+                    inside: true,
+                    hover: Some(Hit::Settings),
+                    ..view(Phase::Ready, 0.0)
+                }),
             ],
         )?;
 
-        let settings = |w, h| {
-            (
-                View {
-                    page: Page::Settings,
-                    hover: Some(Hit::Recent(0)),
-                    recent: vec![BN, EN, "how are you i would like a cup of tea"],
-                    update: &available,
-                    ..view(Phase::Ready, 0.0)
-                },
-                w,
-                h,
-            )
+        let settings = View {
+            page: Page::Settings,
+            hover: Some(Hit::Recent(0)),
+            microphone: "Headset Microphone (USB Audio)",
+            recent: vec![BN, EN, "how are you i would like a cup of tea"],
+            update: &available,
+            ..view(Phase::Ready, 0.0)
+        };
+        let offer = View {
+            update: &available,
+            offer_update: true,
+            ..view(Phase::Ready, 0.0)
         };
         sheet.save(
             "sizes",
-            3,
+            2,
             &[
                 (listening(), MAX_W, MAX_H),
+                (settings, SETTINGS_W, SETTINGS_H),
                 (listening(), MIN_W, MIN_H),
-                settings(DEFAULT_W, DEFAULT_H),
-                settings(MIN_W, MIN_H),
-                (view(Phase::Added, 2.0), MAX_W, MIN_H),
+                panel(offer),
             ],
         )?;
 
         let pill = |v: View<'static>| (View { compact: true, ..v }, PILL_W, PILL_H);
         sheet.save(
             "compact",
-            2,
+            3,
             &[
                 pill(view(Phase::Ready, 0.0)),
                 pill(view(Phase::Starting, 0.6)),

@@ -1,7 +1,7 @@
 //! The icon in the notification area and its menu.
 
 use super::{glass::Gpu, sys::copy_wide, ui};
-use crate::{mode::Mode, state::Phase};
+use crate::{mode::Mode, settings::Microphone, state::Phase};
 use windows::{
     core::{Result, HSTRING, PCWSTR},
     Win32::{
@@ -16,6 +16,7 @@ pub enum Command {
     ShowHide,
     Listen,
     Mode(Mode),
+    Microphone,
     OnTop,
     Compact,
     Autostart,
@@ -24,12 +25,13 @@ pub enum Command {
     Quit,
 }
 
-const COMMANDS: [Command; 11] = [
+const COMMANDS: [Command; 12] = [
     Command::ShowHide,
     Command::Listen,
     Command::Mode(Mode::BnBn),
     Command::Mode(Mode::EnBn),
     Command::Mode(Mode::BnEn),
+    Command::Microphone,
     Command::OnTop,
     Command::Compact,
     Command::Autostart,
@@ -197,6 +199,7 @@ pub fn menu(hwnd: HWND, at: POINT, s: &MenuState) -> Option<Command> {
             modes.0 as usize,
             &HSTRING::from("Language mode"),
         );
+        add(menu, Command::Microphone, "Microphone…", false, !s.active);
         add(menu, Command::OnTop, "Always on top", s.on_top, true);
         add(menu, Command::Compact, "Compact view", s.compact, true);
         add(
@@ -216,11 +219,42 @@ pub fn menu(hwnd: HWND, at: POINT, s: &MenuState) -> Option<Command> {
         line();
         add(menu, Command::Quit, "Quit", false, true);
 
+        COMMANDS.get(track(menu, hwnd, at)?).copied()
+    }
+}
+
+/// Shows a menu and returns the position of the chosen item (its id minus 1).
+unsafe fn track(menu: HMENU, hwnd: HWND, at: POINT) -> Option<usize> {
+    unsafe {
         // Without this the menu would not close on a click elsewhere.
         let _ = SetForegroundWindow(hwnd);
         let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
         let r = TrackPopupMenuEx(menu, flags.0, at.x, at.y, hwnd, None).0;
         let _ = DestroyMenu(menu);
-        COMMANDS.get((r as usize).wrapping_sub(1)).copied()
+        (r as usize).checked_sub(1)
+    }
+}
+
+/// Lets the user choose a microphone. `Some(None)` is the Windows default.
+pub fn microphones(
+    hwnd: HWND,
+    at: POINT,
+    all: &[Microphone],
+    current: Option<&Microphone>,
+) -> Option<Option<Microphone>> {
+    unsafe {
+        let menu = CreatePopupMenu().ok()?;
+        let add = |id: usize, label: &str, checked: bool| {
+            let f = if checked { MF_CHECKED } else { MF_UNCHECKED };
+            // A single & would underline the next letter.
+            let label = HSTRING::from(label.replace('&', "&&"));
+            let _ = AppendMenuW(menu, MF_STRING | f, id, &label);
+        };
+        add(1, "Windows default", current.is_none());
+        for (i, m) in all.iter().enumerate() {
+            add(i + 2, &m.name, current.is_some_and(|c| c.id == m.id));
+        }
+        let i = track(menu, hwnd, at)?;
+        Some(i.checked_sub(1).and_then(|i| all.get(i)).cloned())
     }
 }

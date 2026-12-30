@@ -47,11 +47,43 @@ const SNAPSHOT: &str = r#"(() => {
     translation: out ? out.innerText : '',
     busy: /^\s*Translating\b/m.test(text),
     failed: /^\s*Translation error\s*$/m.test(text),
+    mic_error: !!window.__voiceTranslateMicError,
     mic: !mic ? 'missing' : mic.disabled ? 'disabled' : /^stop/i.test(label(mic)) ? 'on' : 'off',
     x: box ? box.x + box.width / 2 : 0,
     y: box ? box.y + box.height / 2 : 0,
   });
 })()"#;
+
+/// The page always listens to the Windows default microphone. When the user
+/// chose another one, its audio track is handed to Chrome's speech recognition
+/// at the moment the page starts it. `NAME` is replaced by a JSON string.
+const CHOOSE_MIC: &str = r#"((name) => {
+  const p = window.webkitSpeechRecognition && webkitSpeechRecognition.prototype;
+  if (!p) return 'missing';
+  window.__voiceTranslateMic = name;
+  window.__voiceTranslateMicError = false;
+  if (p.__voiceTranslateStart) return 'ok';
+  const start = p.__voiceTranslateStart = p.start;
+  p.start = function () {
+    const wanted = window.__voiceTranslateMic;
+    if (!wanted) return start.call(this);
+    (async () => {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const device = all.find(d => d.kind === 'audioinput' && d.label.startsWith(wanted));
+      if (!device) throw new Error('not found');
+      const stream = await navigator.mediaDevices.getUserMedia(
+        { audio: { deviceId: { exact: device.deviceId } } });
+      const track = stream.getAudioTracks()[0];
+      this.addEventListener('end', () => track.stop(), { once: true });
+      start.call(this, track);
+    })().catch(() => { window.__voiceTranslateMicError = true; });
+  };
+  return 'ok';
+})(NAME)"#;
+
+pub fn choose_mic_script(name: &str) -> String {
+    CHOOSE_MIC.replace("NAME", &serde_json::Value::from(name).to_string())
+}
 
 pub fn snapshot_script(mode: Mode) -> String {
     SNAPSHOT.replace("LANG", mode.page_target())
@@ -78,6 +110,8 @@ pub struct Snapshot {
     pub translation: String,
     pub busy: bool,
     pub failed: bool,
+    /// The chosen microphone could not be opened.
+    pub mic_error: bool,
     pub mic: Mic,
     pub x: f64,
     pub y: f64,
@@ -134,6 +168,7 @@ mod tests {
             translation: String::new(),
             busy: false,
             failed: false,
+            mic_error: false,
             mic: Mic::Missing,
             x: 0.0,
             y: 0.0,
@@ -147,6 +182,12 @@ mod tests {
             "https://translate.google.com/?hl=en&sl=en&tl=bn&op=translate"
         );
         assert!(url(Mode::BnBn).contains("sl=bn&tl=en"));
+    }
+
+    #[test]
+    fn microphone_names_are_quoted() {
+        let s = choose_mic_script("a\"b\\c");
+        assert!(s.ends_with(r#")("a\"b\\c")"#), "{s}");
     }
 
     #[test]

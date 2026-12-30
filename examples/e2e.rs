@@ -23,8 +23,8 @@ mod win {
     use voice_translate::{
         layout::{self, Hit},
         mode::Mode,
-        settings::{DEFAULT_H, DEFAULT_W, PILL_W},
-        win::{app::CLASS, browser, input::set_foreground},
+        settings::{DEFAULT_H, DEFAULT_W, PILL_W, SETTINGS_H, SETTINGS_W},
+        win::{app::CLASS, browser, input::set_foreground, sys},
     };
     use windows::{
         core::{w, BOOL, PCWSTR},
@@ -371,8 +371,8 @@ mod win {
         let r = rect(t.hwnd);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         drag(
-            (r.left + w / 2, r.top + h - 60),
-            (r.left + w / 2 - 90, r.top + h - 130),
+            (r.left + w / 2, r.top + 4 + h / 2),
+            (r.left + w / 2 - 90, r.top + 4 + h / 2 - 70),
         );
         let m = rect(t.hwnd);
         t.check(
@@ -418,11 +418,70 @@ mod win {
         t.click(Hit::Settings);
         ms(300);
         t.shot("settings");
-        let back = layout::settings_page(DEFAULT_W, DEFAULT_H, 0).hits;
-        let (x, y) = back.iter().find(|h| h.0 == Hit::Back).unwrap().1.center();
-        let (x, y) = t.at(x, y);
-        click(x, y);
+        let big = rect(t.hwnd);
+        let s = (big.right - big.left) as f32 / SETTINGS_W;
+        let page = layout::settings_page(SETTINGS_W, SETTINGS_H, 0).hits;
+        let on_page = |hit: Hit| {
+            let (x, y) = page.iter().find(|h| h.0 == hit).unwrap().1.center();
+            click(big.left + (x * s) as i32, big.top + (y * s) as i32);
+        };
+        t.check("settings get more room", big.bottom - big.top > 2 * h);
         t.check("clicks never took the focus", foreground() == pad.window);
+
+        // Change the finish shortcut to F8 and look for it in the file.
+        let file = sys::settings_path();
+        let saved = |what: &str| std::fs::read_to_string(&file).unwrap().contains(what);
+        on_page(Hit::StopKey);
+        ms(300);
+        t.shot("shortcut");
+        key(VK_F8, false);
+        key(VK_F8, true);
+        ms(300);
+        t.check(
+            "the finish shortcut can be changed",
+            saved(r#""stop_key": "F8""#),
+        );
+        t.check(
+            "the focus comes back afterwards",
+            foreground() == pad.window,
+        );
+        on_page(Hit::StartKey);
+        ms(300);
+        key(VK_SPACE, false);
+        key(VK_SPACE, true);
+        ms(200);
+        t.check(
+            "a plain key cannot start",
+            !saved(r#""start_key": "Space""#),
+        );
+        key(VK_F9, false);
+        key(VK_F9, true);
+        ms(300);
+        t.check(
+            "the start shortcut can be changed",
+            saved(r#""start_key": "F9""#),
+        );
+
+        on_page(Hit::Microphone);
+        ms(600);
+        t.shot("microphones");
+        println!("  microphones: {:?}", voice_translate::win::mic::list());
+        // Second entry: a named device, when there is one.
+        for k in [VK_DOWN, VK_DOWN, VK_RETURN] {
+            key(k, false);
+            key(k, true);
+            ms(150);
+        }
+        ms(400);
+        println!("  chosen: {}", std::fs::read_to_string(&file).unwrap());
+        on_page(Hit::Back);
+        ms(300);
+        t.check("the menu gave the focus back", foreground() == pad.window);
+        let r = rect(t.hwnd);
+        t.check(
+            "closing the settings shrinks it",
+            (r.right - r.left, r.bottom - r.top) == (w, h),
+        );
     }
 
     /// Installs "updates" into a copy of the program.
@@ -441,9 +500,9 @@ mod win {
         let good = std::fs::read(exe).unwrap();
         std::fs::write(&copy, b"old version").unwrap();
         let sum = |data: &[u8]| {
-            let file = dir.join("data");
-            std::fs::write(&file, data).unwrap();
-            powershell(&format!("(Get-FileHash '{}').Hash", file.display()))
+            use sha2::Digest;
+            let hash = sha2::Sha256::digest(data);
+            hash.iter().map(|b| format!("{b:02x}")).collect::<String>()
         };
         let same = || std::fs::read(&copy).unwrap() == b"old version";
 
@@ -586,21 +645,40 @@ mod win {
             t.check("escape: cancels without typing", ok && text_of(edit) == a);
         }
 
-        // Silence, started with the hotkey.
-        for up in [false, true] {
-            for k in [VK_CONTROL, VK_MENU, VK_SPACE] {
-                key(k, up);
-            }
+        // Keyboard only: F9 starts, F8 finishes, twice in a row.
+        let tap = |k| {
+            key(k, false);
+            key(k, true);
+        };
+        for round in 1..=2 {
+            let before = text_of(edit);
+            tap(VK_F8);
+            tap(VK_F9);
+            let ok = t.wait_light(Light::Red, 30);
+            t.check(&format!("keyboard {round}: starts"), ok);
+            play(&wavs.join("en.wav"));
+            ms(800);
+            tap(VK_F8);
+            let ok = t.wait_light(Light::Mint, 20);
+            let text = text_of(edit);
+            println!("  Notepad: {text}");
+            t.check(
+                &format!("keyboard {round}: Bangla text in Notepad"),
+                ok && bangla(&text) > bangla(&before) + 15 && text.ends_with(' '),
+            );
+            ms(2500);
         }
+
+        // Silence.
+        let before = text_of(edit);
+        tap(VK_F9);
         let ok = t.wait_light(Light::Red, 30);
-        t.check("hotkey: starts listening", ok);
-        if ok {
-            ms(1500);
-            t.click(Hit::Mic);
-            ms(5000);
-            t.shot("no-speech");
-            t.check("silence: types nothing", text_of(edit) == a);
-        }
+        t.check("silence: listens", ok);
+        ms(1500);
+        tap(VK_F8);
+        ms(5000);
+        t.shot("no-speech");
+        t.check("silence: types nothing", text_of(edit) == before);
         let _ = form.process.kill();
     }
 }

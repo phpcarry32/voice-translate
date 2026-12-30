@@ -5,7 +5,7 @@ use super::{glass::Gpu, updater};
 use crate::{
     layout::{self, Action, Hit, Rect, Switch},
     mode::Mode,
-    settings::MIN_OPACITY,
+    settings::{MIN_OPACITY, PILL_H, PILL_W},
     state::{Phase, Problem},
 };
 use std::f32::consts::{PI, TAU};
@@ -18,17 +18,23 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-pub const RADIUS: f32 = 26.0;
+pub const RADIUS: f32 = 22.0;
 pub const LEVELS: usize = 32;
 
 type Color = [f32; 3];
-const NAVY: Color = [0.027, 0.063, 0.141];
+const NAVY: Color = [0.035, 0.055, 0.125];
+const INDIGO: Color = [0.082, 0.106, 0.231];
 const MINT: Color = [0.361, 0.929, 0.780];
-const RED: Color = [1.0, 0.302, 0.357];
-const AMBER: Color = [1.0, 0.761, 0.349];
-const SKY: Color = [0.431, 0.702, 1.0];
-const WHITE: Color = [0.945, 0.969, 1.0];
-const MUTED: Color = [0.659, 0.733, 0.839];
+const TEAL: Color = [0.118, 0.682, 0.769];
+const CORAL: Color = [1.0, 0.420, 0.420];
+const ROSE: Color = [0.937, 0.165, 0.376];
+const AMBER: Color = [1.0, 0.784, 0.380];
+const ORANGE: Color = [0.976, 0.573, 0.235];
+const SKY: Color = [0.384, 0.714, 1.0];
+const VIOLET: Color = [0.482, 0.380, 1.0];
+const SLATE: Color = [0.310, 0.345, 0.490];
+const WHITE: Color = [0.957, 0.973, 1.0];
+const MUTED: Color = [0.647, 0.698, 0.812];
 
 mod glyph {
     pub const MIC: &str = "\u{E720}";
@@ -64,32 +70,45 @@ pub struct View<'a> {
     pub levels: &'a [f32],
     pub pinned: bool,
     pub hover: Option<Hit>,
+    /// The mouse is over the widget, so its buttons are shown.
+    pub inside: bool,
     pub pressed: bool,
     pub reduced_motion: bool,
     pub opacity: f32,
     /// A short confirmation that replaces the status line.
     pub notice: Option<&'a str>,
-    pub hotkey: &'a str,
-    pub capturing_hotkey: bool,
+    pub start_key: &'a str,
+    pub stop_key: &'a str,
+    /// The shortcut that is being changed.
+    pub capturing: Option<Hit>,
+    pub microphone: &'a str,
+    pub space_after: bool,
     pub autostart: bool,
     pub auto_update: bool,
     pub update: &'a updater::Status,
+    /// Offer the update in the widget itself.
+    pub offer_update: bool,
     pub recent: Vec<&'a str>,
 }
 
 impl View<'_> {
     pub fn actions(&self) -> Vec<Action> {
-        let update = matches!(self.update, updater::Status::Available(_));
-        layout::actions(self.phase, !self.output.is_empty(), update)
+        layout::actions(self.phase, !self.output.is_empty(), self.offer_update)
     }
 
-    pub fn accent(&self) -> Color {
+    /// Light and deep end of the colour of the state.
+    fn colors(&self) -> (Color, Color) {
         match self.phase {
-            Phase::Ready | Phase::Starting | Phase::Added => MINT,
-            Phase::Listening | Phase::Error(_) => RED,
-            Phase::Translating => SKY,
-            Phase::Held | Phase::Attention => AMBER,
+            Phase::Ready | Phase::Starting | Phase::Added => (MINT, TEAL),
+            Phase::Listening | Phase::Error(_) => (CORAL, ROSE),
+            Phase::Translating => (SKY, VIOLET),
+            Phase::Held | Phase::Attention => (AMBER, ORANGE),
         }
+    }
+
+    fn time(&self) -> String {
+        let s = self.t as u32;
+        format!("{}:{:02}", s / 60, s % 60)
     }
 
     pub fn status(&self) -> String {
@@ -97,43 +116,38 @@ impl View<'_> {
             return n.to_owned();
         }
         match self.phase {
+            Phase::Ready if self.offer_update => "Update available".into(),
             Phase::Ready => "Ready".into(),
-            Phase::Starting => "Opening Google Translate…".into(),
-            Phase::Listening => {
-                let s = self.t as u32;
-                format!("Listening  {}:{:02}", s / 60, s % 60)
-            }
+            Phase::Starting => "Connecting…".into(),
+            Phase::Listening => format!("Listening  {}", self.time()),
             Phase::Translating if self.mode.needs_translation() => "Translating…".into(),
             Phase::Translating => "Finishing…".into(),
             Phase::Added => "Text added".into(),
-            Phase::Held => "Not typed – copy it instead".into(),
+            Phase::Held => "Not typed".into(),
             Phase::Attention => "Google needs your answer".into(),
             Phase::Error(p) => p.title().into(),
         }
     }
 
+    /// The text below the status, and whether it is only a hint.
     fn body(&self) -> (String, bool) {
-        let muted = |s: String| (s, true);
+        let hint = |s: String| (s, true);
         match self.phase {
-            Phase::Ready => {
-                if let updater::Status::Available(r) = self.update {
-                    return muted(format!("Version {} is available.", r.version));
+            Phase::Ready => match (self.offer_update, self.update, self.start_key) {
+                (true, updater::Status::Available(r), _) => {
+                    hint(format!("Version {} can be installed.", r.version))
                 }
-                muted(format!(
-                    "Click a text field, press the microphone and speak {}.",
-                    self.mode.spoken()
-                ))
-            }
-            Phase::Starting => muted("Speak when the microphone turns red.".into()),
+                (_, _, "") => hint("Click a text field, then the microphone.".into()),
+                (_, _, k) => hint(format!("Click a text field and press {k}")),
+            },
+            Phase::Starting => hint("Speak when this turns red.".into()),
             Phase::Listening if self.source.is_empty() => {
-                muted(format!("Speak {} now…", self.mode.spoken()))
+                hint(format!("Speak {} now…", self.mode.spoken()))
             }
             Phase::Listening | Phase::Translating => (self.source.into(), false),
             Phase::Added | Phase::Held => (self.output.into(), false),
-            Phase::Attention => {
-                muted("Answer it in the Chrome window. This continues by itself.".into())
-            }
-            Phase::Error(p) => muted(p.hint().into()),
+            Phase::Attention => hint("Answer it in the Chrome window to continue.".into()),
+            Phase::Error(p) => hint(p.hint().into()),
         }
     }
 }
@@ -168,6 +182,14 @@ fn rectf(r: Rect) -> D2D_RECT_F {
         top: r.y,
         right: r.x + r.w,
         bottom: r.y + r.h,
+    }
+}
+
+fn rounded(r: Rect, radius: f32) -> D2D1_ROUNDED_RECT {
+    D2D1_ROUNDED_RECT {
+        rect: rectf(r),
+        radiusX: radius,
+        radiusY: radius,
     }
 }
 
@@ -215,12 +237,10 @@ impl<'a> Painter<'a> {
     }
 
     fn fill(&self, r: Rect, radius: f32, c: Color, a: f32) {
-        let rr = D2D1_ROUNDED_RECT {
-            rect: rectf(r),
-            radiusX: radius,
-            radiusY: radius,
-        };
-        unsafe { self.gpu.dc.FillRoundedRectangle(&rr, self.paint(c, a)) };
+        let brush = self.paint(c, a);
+        unsafe {
+            self.gpu.dc.FillRoundedRectangle(&rounded(r, radius), brush);
+        }
     }
 
     fn circle(&self, (cx, cy): (f32, f32), r: f32, c: Color, a: f32) {
@@ -246,29 +266,34 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn vertical(&self, r: Rect, radius: f32, stops: &[(f32, Color, f32)]) -> Result<()> {
+    /// Fills a rounded shape with a gradient from its top left.
+    fn gradient(&self, r: Rect, radius: f32, stops: &[(f32, Color, f32)]) -> Result<()> {
         unsafe {
             let brush = self.gpu.dc.CreateLinearGradientBrush(
                 &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
                     startPoint: Vector2::new(r.x, r.y),
-                    endPoint: Vector2::new(r.x, r.y + r.h),
+                    endPoint: Vector2::new(r.x + r.h * 0.45, r.y + r.h),
                 },
                 None,
                 &self.stops(stops)?,
             )?;
-            let rr = D2D1_ROUNDED_RECT {
-                rect: rectf(r),
-                radiusX: radius,
-                radiusY: radius,
-            };
-            self.gpu.dc.FillRoundedRectangle(&rr, &brush);
+            self.gpu
+                .dc
+                .FillRoundedRectangle(&rounded(r, radius), &brush);
         }
         Ok(())
     }
 
-    fn glow(&self, (cx, cy): (f32, f32), r: f32, c: Color, a: f32) -> Result<()> {
+    /// Soft light around a point, cut off by the rounded shape.
+    fn glow(
+        &self,
+        shape: (Rect, f32),
+        (cx, cy): (f32, f32),
+        r: f32,
+        (c, a): (Color, f32),
+    ) -> Result<()> {
         unsafe {
-            let stops = self.stops(&[(0.0, c, a), (0.45, c, a * 0.45), (1.0, c, 0.0)])?;
+            let stops = self.stops(&[(0.0, c, a), (0.5, c, a * 0.35), (1.0, c, 0.0)])?;
             let brush = self.gpu.dc.CreateRadialGradientBrush(
                 &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
                     center: Vector2::new(cx, cy),
@@ -279,7 +304,9 @@ impl<'a> Painter<'a> {
                 None,
                 &stops,
             )?;
-            self.gpu.dc.FillEllipse(&ellipse(cx, cy, r), &brush);
+            self.gpu
+                .dc
+                .FillRoundedRectangle(&rounded(shape.0, shape.1), &brush);
         }
         Ok(())
     }
@@ -412,18 +439,18 @@ const BOLD_CENTER: (bool, bool, Fit) = (true, true, Fit::Line);
 
 pub fn draw(gpu: &Gpu, v: &View, w: f32, h: f32) -> Result<()> {
     let p = Painter::new(gpu)?;
-    let all = Rect::new(0.0, 0.0, w, h);
-    let radius = if v.compact { h / 2.0 } else { RADIUS };
-    p.fill(all, radius, NAVY, v.opacity);
-    // Light falling on the glass from above.
-    p.vertical(
-        all,
-        radius,
-        &[(0.0, WHITE, 0.11), (0.35, WHITE, 0.025), (1.0, WHITE, 0.0)],
+    let shape = (
+        Rect::new(0.0, 0.0, w, h),
+        if v.compact { h / 2.0 } else { RADIUS },
+    );
+    p.gradient(
+        shape.0,
+        shape.1,
+        &[(0.0, INDIGO, v.opacity), (1.0, NAVY, v.opacity)],
     )?;
     match (v.compact, v.page) {
-        (true, _) => pill(&p, v),
-        (false, Page::Main) => panel(&p, v, w, h),
+        (true, _) => pill(&p, v, shape),
+        (false, Page::Main) => panel(&p, v, shape),
         (false, Page::Settings) => {
             settings(&p, v, w, h);
             Ok(())
@@ -437,7 +464,7 @@ pub fn draw_icon(gpu: &Gpu, phase: Phase, size: f32) -> Result<()> {
     let (c, g) = match phase {
         Phase::Ready => (MINT, glyph::MIC),
         Phase::Starting => (MUTED, glyph::MIC),
-        Phase::Listening => (RED, glyph::MIC),
+        Phase::Listening => (CORAL, glyph::MIC),
         Phase::Translating => (SKY, glyph::GLOBE),
         Phase::Added => (MINT, glyph::CHECK),
         Phase::Held => (AMBER, glyph::COPY),
@@ -460,240 +487,217 @@ fn hover(v: &View, h: Hit) -> f32 {
 fn icon_button(p: &Painter, v: &View, h: Hit, r: Rect, g: &str, on: bool) {
     let a = hover(v, h);
     if a > 0.0 {
-        p.fill(r.inset(1.0), 9.0, WHITE, 0.12 * a);
+        p.fill(r.inset(1.0), 7.0, WHITE, 0.12 * a);
     }
     let (c, alpha) = if on { (MINT, 1.0) } else { (MUTED, 0.9) };
-    p.icon(g, r.center(), 13.5, c, alpha);
+    p.icon(g, r.center(), 12.0, c, alpha);
 }
 
-fn panel(p: &Painter, v: &View, w: f32, h: f32) -> Result<()> {
+fn panel(p: &Painter, v: &View, shape: (Rect, f32)) -> Result<()> {
+    let (w, h) = (shape.0.w, shape.0.h);
     let l = layout::panel(w, h, &v.actions());
-    let accent = v.accent();
-    p.text("Voice Translate", l.title, 14.5, BOLD, (WHITE, 0.95));
+    let (light, _) = v.colors();
+    // The colour of the state shines from the button into the panel.
+    p.glow(shape, l.mic.center(), w * 0.62, (light, 0.20))?;
+    mic(p, v, l.mic)?;
 
-    p.fill(l.modes, l.modes.h / 2.0, WHITE, 0.07);
-    let locked = v.phase.is_active();
-    let long = l.modes.w / 3.0 > 124.0;
+    let metered = matches!(v.phase, Phase::Listening | Phase::Translating);
+    if metered && !v.inside {
+        wave(p, v, l.wave);
+    }
+    let mut status = l.status;
+    if !metered && !v.inside {
+        status.w = w - 14.0 - status.x;
+    }
+    let ink = match v.phase {
+        Phase::Ready if v.notice.is_none() => WHITE,
+        _ => mix(light, WHITE, 0.35),
+    };
+    p.text(&v.status(), status, 15.0, BOLD, (ink, 1.0));
+
+    let (body, hint) = v.body();
+    let (size, ink) = if hint {
+        (12.5, (MUTED, 1.0))
+    } else {
+        ((h / 9.0).clamp(13.5, 19.0), (WHITE, 0.96))
+    };
+    p.text(&body, l.text, size, (false, false, Fit::Tail), ink);
+
+    if let Some(r) = l.modes {
+        p.fill(r, r.h / 2.0, WHITE, 0.06);
+    }
     for (hit, r) in &l.hits {
         match *hit {
             Hit::Mode(m) => {
                 let on = m == v.mode;
-                if on {
-                    p.fill(r.inset(3.0), r.h / 2.0 - 3.0, MINT, 0.92);
-                } else if !locked {
-                    p.fill(r.inset(3.0), r.h / 2.0 - 3.0, WHITE, 0.10 * hover(v, *hit));
-                }
-                let label = if long { m.label() } else { m.short() };
-                let ink = match (on, locked) {
-                    (true, _) => (NAVY, 1.0),
-                    (false, true) => (MUTED, 0.45),
-                    (false, false) => (WHITE, 0.85),
+                let a = if on { 0.15 } else { 0.07 * hover(v, *hit) };
+                p.fill(r.inset(2.0), r.h / 2.0 - 2.0, WHITE, a);
+                let label = if r.w > 118.0 { m.label() } else { m.short() };
+                let ink = if on { (MINT, 1.0) } else { (MUTED, 1.0) };
+                p.text(label, r.inset(3.0), 12.0, BOLD_CENTER, ink);
+            }
+            Hit::Action(a) => {
+                let main = !matches!(a, Action::Cancel | Action::Later);
+                let (c, alpha) = if main { (light, 0.24) } else { (WHITE, 0.09) };
+                p.fill(*r, r.h / 2.0, c, alpha + 0.10 * hover(v, *hit));
+                let label = match (a, v.stop_key) {
+                    (Action::Finish, "") => "Finish".to_owned(),
+                    (Action::Finish, k) => format!("Finish  ·  {k}"),
+                    (Action::Cancel, _) => "Cancel  ·  Esc".to_owned(),
+                    _ => a.label().to_owned(),
                 };
-                p.text(label, r.inset(4.0), 12.5, BOLD_CENTER, ink);
+                p.text(&label, r.inset(4.0), 12.5, BOLD_CENTER, (WHITE, 0.96));
             }
-            Hit::Settings => {
-                icon_button(p, v, *hit, *r, glyph::SETTINGS, false);
-                if matches!(v.update, updater::Status::Available(_)) {
-                    p.circle((r.x + r.w - 8.0, r.y + 8.0), 3.5, MINT, 1.0);
-                }
-            }
+            _ if !v.inside => {}
+            Hit::Settings => icon_button(p, v, *hit, *r, glyph::SETTINGS, false),
             Hit::Pin => {
                 let g = if v.pinned { glyph::PINNED } else { glyph::PIN };
                 icon_button(p, v, *hit, *r, g, v.pinned);
             }
             Hit::Compact => icon_button(p, v, *hit, *r, glyph::COMPACT, false),
             Hit::Hide => icon_button(p, v, *hit, *r, glyph::HIDE, false),
-            Hit::Action(a) => {
-                let primary = !matches!(a, Action::Cancel);
-                let (c, alpha) = if primary {
-                    (accent, 0.20)
-                } else {
-                    (WHITE, 0.10)
-                };
-                p.fill(*r, r.h / 2.0, c, alpha + 0.12 * hover(v, *hit));
-                p.text(a.label(), r.inset(4.0), 13.0, BOLD_CENTER, (WHITE, 0.95));
-            }
             _ => {}
         }
     }
-
-    for (i, r) in l.waves.iter().enumerate() {
-        wave(p, v, *r, i == 0);
-    }
-    mic(p, v, l.mic)?;
-    let status_color = match v.phase {
-        _ if v.notice.is_some() => MINT,
-        Phase::Ready => WHITE,
-        _ => mix(accent, WHITE, 0.25),
-    };
-    p.text(
-        &v.status(),
-        l.status,
-        15.0,
-        BOLD_CENTER,
-        (status_color, 1.0),
-    );
-    let (body, muted) = v.body();
-    let size = if muted {
-        13.0
-    } else {
-        (h / 30.0).clamp(14.0, 20.0)
-    };
-    let ink = if muted { (MUTED, 0.95) } else { (WHITE, 0.95) };
-    p.text(&body, l.text, size, (false, true, Fit::Tail), ink);
     Ok(())
 }
 
-fn mic(p: &Painter, v: &View, r: Rect) -> Result<()> {
-    let c = r.center();
-    let accent = v.accent();
+fn mic(p: &Painter, v: &View, area: Rect) -> Result<()> {
+    let c = area.center();
+    let (light, deep) = v.colors();
     let t = if v.reduced_motion { 0.0 } else { v.t };
     let hovered = hover(v, Hit::Mic);
-    let radius = r.w / 2.0;
     let level = v.levels.first().copied().unwrap_or(0.0);
+    // Rings and light need the rest of the area.
+    let full = area.w / 2.0;
+    let radius = full * 0.80;
 
-    let glow = match v.phase {
-        Phase::Listening => 0.42 + 0.3 * level,
-        Phase::Ready => 0.26 + 0.12 * hovered,
-        _ => 0.32,
-    };
-    p.glow(c, radius * 1.55, accent, glow)?;
-
-    // Each state has its own shape of movement, not only its own colour.
+    // Each state has its own movement, not only its own colour.
     match v.phase {
         Phase::Listening => {
-            let ring = radius * (1.06 + 0.22 * level);
-            p.circle(c, ring, RED, 0.22);
+            p.circle(c, radius + (full - radius) * level, light, 0.28);
             if !v.reduced_motion {
-                let k = (t / 1.8).fract();
-                p.circle(c, radius * (1.0 + 0.34 * k), RED, 0.16 * (1.0 - k));
+                let k = (t / 1.6).fract();
+                p.circle(c, radius + (full - radius) * k, light, 0.22 * (1.0 - k));
             }
         }
-        Phase::Starting => {
-            p.arc(c, radius * 1.12, 0.0, 0.999, 3.0, (MINT, 0.15));
-            p.arc(c, radius * 1.12, t * 0.9, 0.25, 3.0, (MINT, 1.0));
-        }
+        Phase::Starting => p.arc(c, full - 2.0, t * 0.9, 0.28, 3.0, (light, 1.0)),
         Phase::Translating => {
-            p.arc(c, radius * 1.12, 0.0, 0.999, 3.0, (SKY, 0.15));
-            p.arc(c, radius * 1.12, t * 0.7, 0.30, 3.0, (SKY, 1.0));
-            p.arc(c, radius * 1.12, t * 0.7 + 0.5, 0.30, 3.0, (MINT, 1.0));
+            p.arc(c, full - 2.0, t * 0.8, 0.30, 3.0, (SKY, 1.0));
+            p.arc(c, full - 2.0, t * 0.8 + 0.5, 0.30, 3.0, (VIOLET, 1.0));
         }
         Phase::Added if !v.reduced_motion => {
             let k = ease(t / 0.7);
-            p.circle(c, radius * (1.0 + 0.45 * k), MINT, 0.35 * (1.0 - k));
+            p.circle(c, radius + (full - radius) * k, light, 0.5 * (1.0 - k));
         }
         _ => {}
     }
 
-    let solid = matches!(
-        v.phase,
-        Phase::Ready | Phase::Listening | Phase::Added | Phase::Held
-    );
-    let scale = if v.pressed && hovered > 0.0 {
-        0.96
-    } else {
-        1.0
-    };
-    let d = radius * scale;
+    let held_down = v.pressed && hovered > 0.0;
+    let d = radius * if held_down { 0.95 } else { 1.0 };
     let disc = Rect::new(c.0 - d, c.1 - d, d * 2.0, d * 2.0);
-    if solid {
-        let light = mix(accent, WHITE, 0.28 + 0.12 * hovered);
-        let dark = mix(accent, NAVY, 0.16);
-        p.vertical(disc, d, &[(0.0, light, 1.0), (1.0, dark, 1.0)])?;
+    // An error must not look like a recording.
+    let failed = matches!(v.phase, Phase::Error(_));
+    let (top, deep) = if failed {
+        (SLATE, INDIGO)
     } else {
-        p.circle(c, d, mix(NAVY, accent, 0.20 + 0.08 * hovered), 0.95);
-    }
+        (light, deep)
+    };
+    let top = mix(top, WHITE, 0.14 * hovered);
+    p.gradient(disc, d, &[(0.0, top, 1.0), (1.0, deep, 1.0)])?;
+    // A soft highlight makes the disc look like a glass bead.
+    let shine = (c.0 - d * 0.30, c.1 - d * 0.45);
+    p.glow((disc, d), shine, d * 0.95, (WHITE, 0.42))?;
+
     let g = match v.phase {
         Phase::Ready | Phase::Starting | Phase::Listening => glyph::MIC,
         Phase::Translating if v.mode.needs_translation() => glyph::GLOBE,
         Phase::Translating => glyph::MIC,
         Phase::Added => glyph::CHECK,
         Phase::Held => glyph::COPY,
-        Phase::Attention => glyph::GLOBE,
-        Phase::Error(Problem::Offline) => glyph::GLOBE,
+        Phase::Attention | Phase::Error(Problem::Offline) => glyph::GLOBE,
         Phase::Error(_) => glyph::WARNING,
     };
-    let pop = if v.phase == Phase::Added && !v.reduced_motion {
-        0.6 + 0.4 * ease(t / 0.3)
+    let pop = if v.phase == Phase::Added {
+        0.6 + 0.4 * ease(v.t / 0.3)
     } else {
         1.0
     };
-    let ink = match v.phase {
-        Phase::Listening => WHITE,
-        _ if solid => NAVY,
-        _ => mix(accent, WHITE, 0.2),
+    let dark = matches!(v.phase, Phase::Held | Phase::Attention);
+    let ink = match (dark, failed) {
+        (true, _) => NAVY,
+        (_, true) => light,
+        _ => WHITE,
     };
-    let alpha = if v.phase == Phase::Starting { 0.6 } else { 1.0 };
-    p.icon(g, c, radius * 0.78 * scale * pop, ink, alpha);
+    p.icon(g, (c.0, c.1 + 0.5), d * 0.86 * pop, ink, 1.0);
     Ok(())
 }
 
-/// Listening shows real levels, newest next to the microphone. Translating
-/// shows dots that travel across. Everything else is a quiet dotted line.
-fn wave(p: &Painter, v: &View, r: Rect, left: bool) {
-    const STEP: f32 = 7.0;
-    const BAR: f32 = 3.5;
+/// Listening shows real levels, the newest on the left. Translating shows a
+/// light that runs along a dotted line instead.
+fn wave(p: &Painter, v: &View, r: Rect) {
+    const STEP: f32 = 5.0;
+    const BAR: f32 = 3.0;
     let n = ((r.w / STEP) as usize).max(1);
     let cy = r.y + r.h / 2.0;
+    let (light, deep) = v.colors();
     for i in 0..n {
-        // i counts away from the microphone.
-        let fade = 1.0 - 0.75 * i as f32 / n as f32;
-        let x = if left {
-            r.x + r.w - BAR - i as f32 * STEP
-        } else {
-            r.x + i as f32 * STEP
-        };
+        let part = i as f32 / n as f32;
         let (height, c, a) = match v.phase {
             Phase::Listening if !v.levels.is_empty() => {
-                let level = v.levels.get(i * LEVELS / n.max(12)).copied().unwrap_or(0.0);
-                let height = BAR + level * (r.h - BAR);
-                (height, mix(RED, WHITE, 0.25), 0.35 + 0.65 * fade)
+                let level = v.levels.get(i).copied().unwrap_or(0.0);
+                let height = BAR + level * (r.h * 0.9 - BAR);
+                (height, mix(light, WHITE, 0.2), 1.0 - 0.7 * part)
             }
             Phase::Translating => {
-                let pos = if left { n - 1 - i } else { n + 2 + i } as f32;
-                let span = 2.0 * n as f32 + 2.0;
                 let head = if v.reduced_motion {
-                    span / 2.0
+                    0.5
                 } else {
-                    (v.t * 0.8).fract() * (span + 8.0) - 4.0
+                    (v.t * 0.9).fract() * 1.4 - 0.2
                 };
-                let near = (1.0 - (pos - head).abs() / 4.0).max(0.0);
-                (BAR + 3.0 * near, mix(SKY, MINT, near), 0.22 + 0.78 * near)
+                let near = (1.0 - (part - head).abs() * 5.0).max(0.0);
+                (BAR + 3.0 * near, mix(deep, light, near), 0.35 + 0.65 * near)
             }
-            _ => (BAR, MUTED, 0.30 * fade),
+            _ => (BAR, MUTED, 0.35),
         };
-        let bar = Rect::new(x, cy - height / 2.0, BAR, height);
+        let bar = Rect::new(r.x + i as f32 * STEP, cy - height / 2.0, BAR, height);
         p.fill(bar, BAR / 2.0, c, a);
     }
 }
 
-fn pill(p: &Painter, v: &View) -> Result<()> {
+fn pill(p: &Painter, v: &View, shape: (Rect, f32)) -> Result<()> {
     let l = layout::pill();
-    mic(p, v, l.mic.inset(3.0))?;
-    let r = l.status;
-    let color = if v.phase == Phase::Ready {
-        WHITE
-    } else {
-        mix(v.accent(), WHITE, 0.25)
-    };
-    let top = Rect::new(r.x, 12.0, r.w, 20.0);
-    let below = Rect::new(r.x, 32.0, r.w, 18.0);
-    p.text(&v.status(), top, 13.5, BOLD, (color, 1.0));
-    let second = match v.phase {
-        Phase::Ready => v.mode.label(),
-        Phase::Listening | Phase::Translating => v.source,
-        Phase::Added | Phase::Held => v.output,
-        Phase::Starting => "Wait for the red microphone",
-        Phase::Attention => "See the Chrome window",
-        Phase::Error(p) => p.hint(),
-    };
-    if v.phase == Phase::Listening && second.is_empty() {
-        wave(p, v, Rect::new(r.x, 34.0, r.w, 16.0), false);
-    } else {
-        p.text(second, below, 12.0, LINE, (MUTED, 0.95));
+    let (light, _) = v.colors();
+    p.glow(shape, l.mic.center(), 90.0, (light, 0.20))?;
+    mic(p, v, l.mic)?;
+    let mut r = l.status;
+    if !v.inside {
+        r.w = PILL_W - 16.0 - r.x;
     }
-    let (hit, r) = l.hits[1];
-    icon_button(p, v, hit, r, glyph::EXPAND, false);
+    let short = match v.phase {
+        Phase::Listening => {
+            let time = Rect { w: 34.0, ..r };
+            p.text(&v.time(), time, 13.0, BOLD, (WHITE, 1.0));
+            let x = r.x + 38.0;
+            wave(p, v, Rect::new(x, 14.0, r.x + r.w - x, PILL_H - 28.0));
+            ""
+        }
+        Phase::Translating => {
+            wave(p, v, Rect::new(r.x, 14.0, r.w, PILL_H - 28.0));
+            ""
+        }
+        Phase::Ready => v.mode.short(),
+        Phase::Starting => "Connecting…",
+        Phase::Added => "Added",
+        Phase::Held => "Copy text",
+        Phase::Attention => "See Chrome",
+        Phase::Error(e) => e.title(),
+    };
+    p.text(v.notice.unwrap_or(short), r, 13.0, BOLD, (WHITE, 0.96));
+    if v.inside {
+        let (hit, r) = l.hits[1];
+        icon_button(p, v, hit, r, glyph::EXPAND, false);
+    }
     Ok(())
 }
 
@@ -707,8 +711,11 @@ fn settings(p: &Painter, v: &View, w: f32, h: f32) {
     };
     for (hit, r) in &l.rows {
         let label = match hit {
-            Hit::Hotkey => "Hotkey",
-            Hit::Opacity => "Glass tint",
+            Hit::StartKey => "Start shortcut",
+            Hit::StopKey => "Finish shortcut",
+            Hit::Microphone => "Microphone",
+            Hit::Switch(Switch::SpaceAfter) => "Space after text",
+            Hit::Opacity => "Background",
             Hit::Switch(Switch::OnTop) => "Always on top",
             Hit::Switch(Switch::Autostart) => "Start with Windows",
             Hit::Switch(Switch::AutoUpdate) => "Look for updates daily",
@@ -719,14 +726,21 @@ fn settings(p: &Painter, v: &View, w: f32, h: f32) {
     for (hit, r) in &l.hits {
         match *hit {
             Hit::Back => icon_button(p, v, *hit, *r, glyph::BACK, false),
-            Hit::Hotkey => {
-                let label = match (v.capturing_hotkey, v.hotkey) {
+            Hit::StartKey | Hit::StopKey => {
+                let capturing = v.capturing == Some(*hit);
+                let key = if *hit == Hit::StartKey {
+                    v.start_key
+                } else {
+                    v.stop_key
+                };
+                let label = match (capturing, key) {
                     (true, _) => "Press keys…",
                     (false, "") => "Off",
                     (false, k) => k,
                 };
-                button(*hit, *r, label, v.capturing_hotkey);
+                button(*hit, *r, label, capturing);
             }
+            Hit::Microphone => button(*hit, *r, v.microphone, false),
             Hit::Opacity => {
                 let k = (v.opacity - MIN_OPACITY) / (1.0 - MIN_OPACITY);
                 let y = r.y + r.h / 2.0;
@@ -743,6 +757,7 @@ fn settings(p: &Painter, v: &View, w: f32, h: f32) {
             Hit::Switch(s) => {
                 let on = match s {
                     Switch::OnTop => v.pinned,
+                    Switch::SpaceAfter => v.space_after,
                     Switch::Autostart => v.autostart,
                     Switch::AutoUpdate => v.auto_update,
                 };

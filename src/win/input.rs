@@ -173,7 +173,7 @@ fn refuses_input(h: HWND) -> bool {
 
 /// Types the text if the target still has the focus. Returns false, having
 /// typed nothing, in every other case.
-pub fn insert(text: &str, target: Target) -> bool {
+pub fn insert(text: &str, space_after: bool, target: Target) -> bool {
     let h = HWND(target as *mut _);
     let in_front = || unsafe { IsWindow(Some(h)).as_bool() && GetForegroundWindow() == h };
     if !in_front() || refuses_input(h) || !modifiers_released() || !in_front() {
@@ -190,7 +190,10 @@ pub fn insert(text: &str, target: Target) -> bool {
         },
     };
     // A line break would send the message in most chat apps.
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if space_after {
+        line.push(' ');
+    }
     let inputs: Vec<INPUT> = line
         .encode_utf16()
         .flat_map(|u| [key(u, KEYBD_EVENT_FLAGS(0)), key(u, KEYEVENTF_KEYUP)])

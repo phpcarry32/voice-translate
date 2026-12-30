@@ -28,7 +28,12 @@ const IDLE_CLOSE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug)]
 pub enum Command {
-    Start { session: u64, mode: Mode },
+    Start {
+        session: u64,
+        mode: Mode,
+        /// Name of the microphone, or `None` for the Windows default.
+        microphone: Option<String>,
+    },
     Stop,
     Cancel,
     Quit,
@@ -140,9 +145,13 @@ impl Worker {
                 self.rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             match command {
-                Ok(Command::Start { session, mode }) => {
+                Ok(Command::Start {
+                    session,
+                    mode,
+                    microphone,
+                }) => {
                     self.session = session;
-                    let end = self.session(mode);
+                    let end = self.session(mode, microphone.as_deref());
                     self.after_session(mode, end);
                 }
                 Ok(Command::Stop | Command::Cancel) => {}
@@ -204,16 +213,23 @@ impl Worker {
             .ok_or(End::Problem(Problem::ChromeClosed))
     }
 
-    fn session(&mut self, mode: Mode) -> Result<(), End> {
+    fn session(&mut self, mode: Mode, microphone: Option<&str>) -> Result<(), End> {
         self.emit(EngineEvent::Starting);
         self.open(mode)?;
         let mut snap = self.wait_ready(mode)?;
 
+        if let Some(name) = microphone {
+            let script = page::choose_mic_script(name);
+            self.browser()?.client.eval(&script)?;
+        }
         // A real click at the button, exactly as a user would do it.
         self.browser()?.click(snap.x, snap.y)?;
         let deadline = Instant::now() + MIC_TIMEOUT;
         let mut again = Instant::now() + CLICK_AGAIN;
         while snap.mic != Mic::On {
+            if snap.mic_error {
+                return Err(End::Problem(Problem::ChosenMicMissing));
+            }
             // The button can be visible a little before the page reacts to it.
             if snap.mic == Mic::Off && Instant::now() > again {
                 again = Instant::now() + CLICK_AGAIN;
@@ -232,6 +248,9 @@ impl Worker {
         let mut settler = Settler::new(mode.needs_translation(), Instant::now());
         let mut shown = (String::new(), String::new());
         while snap.mic == Mic::On && !self.tick()? {
+            if snap.mic_error {
+                return Err(End::Problem(Problem::ChosenMicMissing));
+            }
             snap = self.observe(mode, &mut settler, &mut shown)?;
         }
         self.emit(EngineEvent::Translating);

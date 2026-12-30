@@ -40,16 +40,30 @@ folder `%LOCALAPPDATA%\VoiceTranslate`.
 ## Use
 
 1. Click the text field you want to fill.
-2. Press the microphone, or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>.
+2. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>, or click the microphone.
    The first time takes a few seconds, because Chrome has to start.
 3. Speak when the button is **red**.
-4. Press again. The text is typed once the translation is complete.
+4. Press <kbd>Space</kbd>, or click the microphone again. The text is typed once
+   the translation is complete.
 
-- <kbd>Esc</kbd> cancels a recording.
+No mouse is needed: start, speak, finish, move to the next field and start again.
+
+| Shortcut | Does | Works |
+| --- | --- | --- |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> | starts, and also finishes | always |
+| <kbd>Space</kbd> | finishes and types the text | only while recording |
+| <kbd>Esc</kbd> | cancels | only while recording |
+
+The first two can be changed in the settings: click the shortcut, then press the
+new keys. The start shortcut needs Ctrl, Alt or Win, or an F key such as
+<kbd>F9</kbd>, because it is active in every app. The finish shortcut can be any key.
+
+- With more than one microphone, choose one under **Settings → Microphone**. Until
+  then the Windows default is used.
 - If you switch to another window meanwhile, nothing is typed. The text stays in
   the widget with a **Copy text** button.
-- Drag the panel to move it and drag its edges to resize it. The header buttons
-  open the settings, pin it on top, switch to the compact view and hide it.
+- Drag the widget to move it and drag its edges to resize it. Move the mouse over
+  it to see the buttons: settings, always on top, compact view and hide.
 - The tray icon shows the state. Left click shows or hides the widget, right
   click opens the menu.
 - If Google shows a consent, sign-in or "are you a robot" page, its window comes
@@ -90,8 +104,10 @@ update.
 - **ইনস্টল:** [সর্বশেষ রিলিজ](https://github.com/phpcarry32/voice-translate/releases/latest)
   থেকে `voice-translate.exe` নামিয়ে নিজের কোনো ফোল্ডারে রেখে চালু করুন। SmartScreen
   সতর্কতা দেখালে **More info → Run anyway** চাপুন।
-- **ব্যবহার:** যেখানে লিখতে চান সেখানে ক্লিক করুন, মাইক্রোফোন চাপুন, বোতাম **লাল** হলে
-  কথা বলুন, তারপর আবার চাপুন। লেখা নিজে থেকেই ওই ঘরে বসে যাবে। বাতিল করতে `Esc`।
+- **ব্যবহার:** যেখানে লিখতে চান সেখানে ক্লিক করে `Ctrl+Alt+Space` চাপুন, বোতাম **লাল**
+  হলে কথা বলুন, শেষে `Space` চাপুন। লেখা নিজে থেকেই ওই ঘরে বসে যাবে। বাতিল করতে `Esc`।
+- **শর্টকাট ও মাইক্রোফোন:** Settings থেকে শুরু ও শেষের শর্টকাট বদলানো যায় এবং একাধিক
+  মাইক্রোফোন থাকলে বেছে নেওয়া যায়।
 - **মোড:** বাংলা → বাংলা, ইংরেজি → বাংলা, বাংলা → ইংরেজি।
 - **আপডেট:** নতুন ভার্সন এলে উইজেট জানাবে; **Update** চাপলেই ইনস্টল হবে।
 - **গোপনীয়তা:** আপনার কথা Chrome-এর মাধ্যমে Google প্রক্রিয়া করে। কোনো API key লাগে না।
@@ -118,7 +134,7 @@ cargo test
 ```
 
 - `src/page.rs` holds everything that depends on Google's page. If the widget says
-  "Google Translate looks different", that is the file to repair.
+  "Google changed its page", that is the file to repair.
 - `src/state.rs`, `settle.rs`, `layout.rs`, `settings.rs` and `update.rs` are plain
   logic with unit tests. `src/engine.rs` drives Chrome. `src/win/` talks to Windows.
 - `cargo test --test engine -- --ignored --test-threads 1` runs the engine with

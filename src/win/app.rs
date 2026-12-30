@@ -11,7 +11,7 @@ use crate::{
     engine::{Command, Engine},
     hotkey::Hotkey,
     layout::{self, Action, Hit, Hits, Switch},
-    settings::{self, Area, Settings, MIN_OPACITY, PILL_H, PILL_W},
+    settings::{self, Area, Settings, MIN_OPACITY, PILL_H, PILL_W, SETTINGS_H, SETTINGS_W},
     state::{Effect, Event, Machine, Phase},
     update,
 };
@@ -49,11 +49,13 @@ const WM_INBOX: u32 = WM_APP + 2;
 const WM_RESCALE: u32 = WM_APP + 3;
 /// Sent by a second instance.
 pub const WM_SHOW_PANEL: u32 = WM_APP + 4;
+const WM_MICROPHONES: u32 = WM_APP + 5;
 
 const TIMER_FRAME: usize = 1;
 const TIMER_HOUR: usize = 2;
 const HOTKEY_TOGGLE: i32 = 1;
 const HOTKEY_CANCEL: i32 = 2;
+const HOTKEY_STOP: i32 = 3;
 
 const NOTICE_TIME: Duration = Duration::from_millis(2200);
 const ADDED_TIME: Duration = Duration::from_millis(2200);
@@ -97,13 +99,19 @@ struct App {
     level_at: Instant,
     since: Instant,
     page: Page,
+    /// Where to return to when the settings close.
+    home: Option<(i32, i32)>,
     hover: Option<Hit>,
+    inside: bool,
+    /// The offered update was put off until the next start.
+    later: bool,
     drag: Drag,
     notice: Option<(String, Instant)>,
     update: updater::Status,
     checked: Option<Instant>,
     autostart: bool,
-    capturing: bool,
+    /// The shortcut that is being changed.
+    capturing: Option<Hit>,
     visible: bool,
     reduced: bool,
     transparent: bool,
@@ -254,13 +262,16 @@ impl App {
             level_at: Instant::now(),
             since: Instant::now(),
             page: Page::Main,
+            home: None,
             hover: None,
+            inside: false,
+            later: false,
             drag: Drag::None,
             notice: None,
             update: updater::Status::Idle,
             checked: None,
             autostart: sys::autostart(),
-            capturing: false,
+            capturing: None,
             visible: false,
             reduced: sys::reduced_motion(),
             transparent: sys::transparency_on(),
@@ -301,6 +312,8 @@ impl App {
     fn logical(&self) -> (f32, f32) {
         if self.settings.compact {
             (PILL_W, PILL_H)
+        } else if self.page == Page::Settings {
+            (SETTINGS_W, SETTINGS_H)
         } else {
             self.settings.size
         }
@@ -429,20 +442,29 @@ impl App {
             },
             pinned: self.settings.always_on_top,
             hover: self.hover,
+            inside: self.inside,
             pressed: matches!(self.drag, Drag::Press(_)),
             reduced_motion: self.reduced,
-            // Without blur behind it, a thin tint would be unreadable.
+            // The user asked Windows for less transparency.
             opacity: if self.transparent {
                 self.settings.opacity
             } else {
                 self.settings.opacity.max(0.94)
             },
             notice: self.notice.as_ref().map(|n| n.0.as_str()),
-            hotkey: &self.settings.hotkey,
-            capturing_hotkey: self.capturing,
+            start_key: &self.settings.start_key,
+            stop_key: &self.settings.stop_key,
+            capturing: self.capturing,
+            microphone: self
+                .settings
+                .microphone
+                .as_ref()
+                .map_or("Windows default", |m| &m.name),
+            space_after: self.settings.space_after,
             autostart: self.autostart,
             auto_update: self.settings.check_updates,
             update: &self.update,
+            offer_update: !self.later && matches!(self.update, updater::Status::Available(_)),
             recent: self.machine.history().collect(),
         }
     }
@@ -563,18 +585,18 @@ impl App {
             self.notice = None;
             if phase == Phase::Listening {
                 self.levels.clear();
-                self.meter = mic::Meter::open();
+                self.meter = mic::Meter::open(self.settings.microphone.as_ref());
             } else {
                 self.meter = None;
             }
-            self.watch_escape(phase.is_active());
+            self.watch_keys(phase);
             let status = match phase {
                 Phase::Listening => "Listening".to_owned(),
                 _ => self.view().status(),
             };
             self.tray.show(&self.glass.gpu, phase, &status);
             if phase.is_active() && self.page != Page::Main {
-                self.page = Page::Main;
+                self.open(Page::Main);
             }
         }
         self.refresh();
@@ -582,17 +604,23 @@ impl App {
 
     fn perform(&mut self, effect: Effect) -> Option<Effect> {
         match effect {
-            Effect::Start { session, mode } => match mic::check() {
-                Some(p) => {
-                    let failed = crate::state::EngineEvent::Failed(p);
-                    return self.machine.handle(Event::Engine(session, failed));
+            Effect::Start { session, mode } => {
+                match mic::check(self.settings.microphone.as_ref()) {
+                    Some(p) => {
+                        let failed = crate::state::EngineEvent::Failed(p);
+                        return self.machine.handle(Event::Engine(session, failed));
+                    }
+                    None => self.engine.send(Command::Start {
+                        session,
+                        mode,
+                        microphone: self.settings.microphone.as_ref().map(|m| m.name.clone()),
+                    }),
                 }
-                None => self.engine.send(Command::Start { session, mode }),
-            },
+            }
             Effect::Stop => self.engine.send(Command::Stop),
             Effect::Cancel => self.engine.send(Command::Cancel),
             Effect::Insert { text, target } => {
-                let ok = input::insert(&text, target);
+                let ok = input::insert(&text, self.settings.space_after, target);
                 return self.machine.handle(Event::Inserted(ok));
             }
             Effect::SaveMode(m) => {
@@ -607,18 +635,43 @@ impl App {
         self.dispatch(Event::Toggle(input::target_or_return()));
     }
 
-    /// Escape belongs to other apps, except while there is something to stop.
-    fn watch_escape(&self, on: bool) {
+    /// These keys belong to other apps, except while there is a recording to
+    /// cancel or to finish.
+    fn watch_keys(&self, phase: Phase) {
+        let escape = Hotkey {
+            vk: VK_ESCAPE.0,
+            ..Hotkey::DEFAULT_STOP
+        };
+        self.bind(HOTKEY_CANCEL, phase.is_active().then_some(escape));
+        let stop = (phase == Phase::Listening && self.settings.stop_key != self.settings.start_key)
+            .then(|| Hotkey::parse(&self.settings.stop_key))
+            .flatten();
+        self.bind(HOTKEY_STOP, stop);
+    }
+
+    /// Registers a shortcut with Windows, or only removes the old one.
+    fn bind(&self, id: i32, key: Option<Hotkey>) -> bool {
         unsafe {
-            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_CANCEL);
+            let _ = UnregisterHotKey(Some(self.hwnd), id);
+        }
+        let Some(k) = key else { return true };
+        let mut m = MOD_NOREPEAT;
+        for (on, flag) in [
+            (k.ctrl, MOD_CONTROL),
+            (k.alt, MOD_ALT),
+            (k.shift, MOD_SHIFT),
+            (k.win, MOD_WIN),
+        ] {
             if on {
-                let _ = RegisterHotKey(
-                    Some(self.hwnd),
-                    HOTKEY_CANCEL,
-                    MOD_NOREPEAT,
-                    VK_ESCAPE.0.into(),
-                );
+                m |= flag;
             }
+        }
+        unsafe { RegisterHotKey(Some(self.hwnd), id, m, k.vk.into()).is_ok() }
+    }
+
+    fn ask_microphone(&self) {
+        unsafe {
+            let _ = PostMessageW(Some(self.hwnd), WM_MICROPHONES, WPARAM(0), LPARAM(0));
         }
     }
 
@@ -644,7 +697,7 @@ impl App {
     }
 
     fn edge_at(&self, x: f32, y: f32) -> (i32, i32) {
-        if self.settings.compact {
+        if self.settings.compact || self.page == Page::Settings {
             return (0, 0);
         }
         let (w, h) = self.logical();
@@ -682,6 +735,7 @@ impl App {
         let c = cursor();
         match self.drag {
             Drag::Move { fx, fy } => {
+                self.home = None;
                 let (w, h) = self.pixels_at(self.dpi);
                 self.place(
                     c.x - (fx * w as f32) as i32,
@@ -696,7 +750,8 @@ impl App {
             }
             Drag::Press(_) | Drag::None => {
                 let hover = layout::hit(&self.hits(), x, y);
-                if hover != self.hover {
+                if hover != self.hover || !self.inside {
+                    self.inside = true;
                     self.hover = hover;
                     self.refresh();
                 }
@@ -760,7 +815,7 @@ impl App {
     }
 
     fn click(&mut self, h: Hit) {
-        if h != Hit::Hotkey {
+        if !matches!(h, Hit::StartKey | Hit::StopKey) {
             self.end_capture();
         }
         match h {
@@ -770,11 +825,16 @@ impl App {
             Hit::Mode(m) => self.dispatch(Event::SetMode(m)),
             Hit::Pin | Hit::Switch(Switch::OnTop) => self.flip_on_top(),
             Hit::Compact | Hit::Expand => self.flip_compact(),
-            Hit::Settings => self.page = Page::Settings,
-            Hit::Back => self.page = Page::Main,
+            Hit::Settings => self.open(Page::Settings),
+            Hit::Back => self.open(Page::Main),
             Hit::Hide => self.set_visible(false),
             Hit::Action(a) => self.act(a),
-            Hit::Hotkey => self.capture(),
+            Hit::StartKey | Hit::StopKey => self.capture(h),
+            Hit::Microphone => self.ask_microphone(),
+            Hit::Switch(Switch::SpaceAfter) => {
+                self.settings.space_after ^= true;
+                self.save();
+            }
             Hit::Switch(Switch::Autostart) => self.flip_autostart(),
             Hit::Switch(Switch::AutoUpdate) => {
                 self.settings.check_updates ^= true;
@@ -793,12 +853,14 @@ impl App {
 
     fn act(&mut self, a: Action) {
         match a {
+            Action::Finish => self.dispatch(Event::Stop),
             Action::Cancel => self.dispatch(Event::Cancel),
             Action::Copy => self.copy_output(),
             Action::Retry => self.toggle(),
             Action::GetChrome => sys::open_url("https://www.google.com/chrome/"),
             Action::MicSettings => sys::open_url("ms-settings:privacy-microphone"),
             Action::Update => self.update_clicked(),
+            Action::Later => self.later = true,
         }
     }
 
@@ -833,6 +895,7 @@ impl App {
         let r = self.rect();
         self.settings.compact ^= true;
         self.page = Page::Main;
+        self.home = None;
         self.hover = None;
         // Grow and shrink around the button that was pressed.
         let (w, h) = self.pixels_at(self.dpi);
@@ -843,46 +906,45 @@ impl App {
         self.refresh();
     }
 
+    /// The settings need more room than the widget itself.
+    fn open(&mut self, page: Page) {
+        if page == self.page {
+            return;
+        }
+        self.page = page;
+        self.hover = None;
+        self.capturing = None;
+        let r = self.rect();
+        if page == Page::Settings {
+            self.home = Some((r.left, r.top));
+        } else if let Some((x, y)) = self.home.take() {
+            self.place(x, y, None);
+        }
+        self.fit();
+        self.keep_visible();
+        self.refresh();
+    }
+
     // Hotkey
 
     fn register_hotkey(&self) -> bool {
-        unsafe {
-            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE);
-        }
-        let Some(k) = Hotkey::parse(&self.settings.hotkey) else {
-            return true;
-        };
-        let mut m = MOD_NOREPEAT;
-        for (on, flag) in [
-            (k.ctrl, MOD_CONTROL),
-            (k.alt, MOD_ALT),
-            (k.shift, MOD_SHIFT),
-            (k.win, MOD_WIN),
-        ] {
-            if on {
-                m |= flag;
-            }
-        }
-        unsafe { RegisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE, m, k.vk.into()).is_ok() }
+        self.bind(HOTKEY_TOGGLE, Hotkey::parse(&self.settings.start_key))
     }
 
     /// The only moment the widget takes the focus: it has to see the keys.
-    fn capture(&mut self) {
-        if self.capturing {
+    fn capture(&mut self, which: Hit) {
+        if self.capturing == Some(which) {
             self.end_capture();
             return;
         }
-        self.capturing = true;
-        unsafe {
-            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_TOGGLE);
-        }
+        self.capturing = Some(which);
+        self.bind(HOTKEY_TOGGLE, None);
         input::set_foreground(self.hwnd);
-        self.notify("Backspace turns the hotkey off");
+        self.notify("Esc: keep the old one · Backspace: off");
     }
 
     fn end_capture(&mut self) {
-        if self.capturing {
-            self.capturing = false;
+        if self.capturing.take().is_some() {
             self.register_hotkey();
             input::return_to_last();
         }
@@ -897,22 +959,44 @@ impl App {
             win: down(VK_LWIN) || down(VK_RWIN),
             vk,
         };
+        let start = self.capturing == Some(Hit::StartKey);
         let new = match VIRTUAL_KEY(vk) {
             VK_ESCAPE => return self.end_capture(),
             VK_BACK | VK_DELETE => String::new(),
-            _ if key.is_valid() => key.to_string(),
-            _ => return,
+            _ if !key.is_known() => return,
+            _ if start && !key.is_global() => {
+                return self.notify("Add Ctrl, Alt or Win, or use an F key");
+            }
+            _ => key.to_string(),
         };
-        let old = std::mem::replace(&mut self.settings.hotkey, new);
-        if self.register_hotkey() {
-            self.save();
-            self.end_capture();
-            self.notify("Hotkey changed");
+        let slot = if start {
+            &mut self.settings.start_key
         } else {
-            self.settings.hotkey = old;
-            self.end_capture();
-            self.notify("That hotkey is used by another app");
+            &mut self.settings.stop_key
+        };
+        let old = std::mem::replace(slot, new);
+        // The finish shortcut is only registered while recording, so try it.
+        let id = if start { HOTKEY_TOGGLE } else { HOTKEY_STOP };
+        let wanted = Hotkey::parse(if start {
+            &self.settings.start_key
+        } else {
+            &self.settings.stop_key
+        });
+        let ok = self.bind(id, wanted);
+        self.bind(HOTKEY_STOP, None);
+        if ok {
+            self.save();
+        } else if start {
+            self.settings.start_key = old;
+        } else {
+            self.settings.stop_key = old;
         }
+        self.end_capture();
+        self.notify(if ok {
+            "Shortcut changed"
+        } else {
+            "Another app uses that shortcut"
+        });
     }
 
     // Updates
@@ -1016,6 +1100,7 @@ impl App {
             }
             C::Listen => self.toggle(),
             C::Mode(m) => self.dispatch(Event::SetMode(m)),
+            C::Microphone => self.ask_microphone(),
             C::OnTop => self.flip_on_top(),
             C::Compact => self.flip_compact(),
             C::Autostart => self.flip_autostart(),
@@ -1023,7 +1108,7 @@ impl App {
                 if self.settings.compact {
                     self.flip_compact();
                 }
-                self.page = Page::Settings;
+                self.open(Page::Settings);
                 self.set_visible(true);
                 if c == C::Update {
                     self.update_clicked();
@@ -1065,6 +1150,22 @@ fn tray_event(hwnd: HWND, w: WPARAM, l: LPARAM) {
     }
 }
 
+fn choose_microphone(hwnd: HWND) {
+    let Some(current) = with(|a| a.settings.microphone.clone()) else {
+        return;
+    };
+    // The menu pumps messages, so the app must not be borrowed here.
+    let choice = tray::microphones(hwnd, cursor(), &mic::list(), current.as_ref());
+    input::return_to_last();
+    if let Some(m) = choice {
+        with(|a| {
+            a.settings.microphone = m;
+            a.save();
+            a.notify("Microphone changed");
+        });
+    }
+}
+
 fn explorer_restarted() -> u32 {
     use std::sync::OnceLock;
     static ID: OnceLock<u32> = OnceLock::new();
@@ -1079,6 +1180,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             Some(())
         }
         WM_INBOX => with(App::read_inbox),
+        WM_MICROPHONES => {
+            choose_microphone(hwnd);
+            Some(())
+        }
         WM_SHOW_PANEL => with(|a| a.set_visible(true)),
         WM_LBUTTONDOWN => with(|a| a.mouse_down(l)),
         WM_MOUSEMOVE => with(|a| a.mouse_move(l)),
@@ -1087,6 +1192,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         // This constant lives in the common controls bindings.
         0x02A3 => with(|a| {
             a.hover = None;
+            a.inside = false;
             a.refresh();
         }),
         WM_SETCURSOR => {
@@ -1113,16 +1219,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         WM_TIMER if w.0 == TIMER_HOUR => with(App::daily_check),
         WM_HOTKEY => with(|a| match w.0 as i32 {
             HOTKEY_TOGGLE => a.toggle(),
+            HOTKEY_STOP => a.dispatch(Event::Stop),
             _ => a.dispatch(Event::Cancel),
         }),
         WM_KEYDOWN | WM_SYSKEYDOWN => with(|a| {
-            if a.capturing {
+            if a.capturing.is_some() {
                 a.captured(w.0 as u16);
             }
         }),
         WM_KILLFOCUS => with(|a| {
-            if a.capturing {
-                a.capturing = false;
+            if a.capturing.is_some() {
+                a.capturing = None;
                 a.register_hotkey();
                 a.refresh();
             }

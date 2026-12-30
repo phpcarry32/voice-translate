@@ -12,6 +12,8 @@ pub struct Hotkey {
 
 const NAMED: &[(&str, u16)] = &[
     ("Space", 0x20),
+    ("Enter", 0x0D),
+    ("Tab", 0x09),
     ("PageUp", 0x21),
     ("PageDown", 0x22),
     ("End", 0x23),
@@ -30,10 +32,25 @@ impl Hotkey {
         vk: 0x20,
     };
 
-    /// A plain letter must not be taken away from every other app.
-    pub fn is_valid(self) -> bool {
+    /// Finishes a recording. Only taken from other apps while recording, so a
+    /// plain key is fine.
+    pub const DEFAULT_STOP: Hotkey = Hotkey {
+        ctrl: false,
+        alt: false,
+        shift: false,
+        win: false,
+        vk: 0x20,
+    };
+
+    /// For a key that is always active: a plain letter or the space bar must
+    /// not be taken away from every other app.
+    pub fn is_global(self) -> bool {
         let function_key = (0x70..=0x87).contains(&self.vk);
-        key_name(self.vk).is_some() && (function_key || self.ctrl || self.alt || self.win)
+        self.is_known() && (function_key || self.ctrl || self.alt || self.win)
+    }
+
+    pub fn is_known(self) -> bool {
+        key_name(self.vk).is_some()
     }
 
     pub fn parse(s: &str) -> Option<Self> {
@@ -56,7 +73,7 @@ impl Hotkey {
                 p => k.vk = key_code(p)?,
             }
         }
-        k.is_valid().then_some(k)
+        k.is_known().then_some(k)
     }
 }
 
@@ -115,18 +132,19 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsafe_or_unknown() {
-        for s in [
-            "",
-            "V",
-            "Shift+V",
-            "Ctrl",
-            "Ctrl+",
-            "Ctrl+A+B",
-            "F0",
-            "F25",
-            "Ctrl+Nope",
-        ] {
+    fn plain_keys_are_not_global() {
+        for s in ["V", "Shift+V", "Space", "Enter"] {
+            assert!(!Hotkey::parse(s).unwrap().is_global(), "{s}");
+        }
+        for s in ["F9", "Ctrl+V", "Win+Space"] {
+            assert!(Hotkey::parse(s).unwrap().is_global(), "{s}");
+        }
+        assert_eq!(Hotkey::parse("Space"), Some(Hotkey::DEFAULT_STOP));
+    }
+
+    #[test]
+    fn rejects_unknown() {
+        for s in ["", "Ctrl", "Ctrl+", "Ctrl+A+B", "F0", "F25", "Ctrl+Nope"] {
             assert_eq!(Hotkey::parse(s), None, "{s}");
         }
     }
