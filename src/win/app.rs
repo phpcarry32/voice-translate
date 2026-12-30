@@ -809,6 +809,9 @@ impl App {
 
     fn copy(&mut self, text: &str) {
         let ok = input::copy(self.hwnd, text);
+        if ok {
+            self.dispatch(Event::Copied);
+        }
         self.notify(if ok { "Copied" } else { "Could not copy" });
     }
 

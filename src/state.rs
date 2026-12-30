@@ -105,6 +105,8 @@ pub enum Event {
     Engine(u64, EngineEvent),
     /// Result of an [`Effect::Insert`].
     Inserted(bool),
+    /// The user copied the text.
+    Copied,
     /// The success message was visible long enough.
     Dismiss,
 }
@@ -197,6 +199,13 @@ impl Machine {
             Event::Inserted(ok) => {
                 if self.phase == Phase::Translating {
                     self.phase = if ok { Phase::Added } else { Phase::Held };
+                }
+                None
+            }
+            Event::Copied => {
+                // Copied text is no longer waiting, so the next press records.
+                if self.phase == Phase::Held {
+                    self.phase = Phase::Ready;
                 }
                 None
             }
@@ -308,6 +317,8 @@ mod tests {
         assert_eq!((m.phase, m.output.as_str()), (Phase::Held, "x"));
         m.handle(Event::Dismiss);
         assert_eq!(m.phase, Phase::Held, "stays until the user acts");
+        m.handle(Event::Copied);
+        assert_eq!((m.phase, m.output.as_str()), (Phase::Ready, "x"));
 
         let mut m = started(None);
         assert_eq!(m.handle(Event::Engine(1, fin("x"))), None);
