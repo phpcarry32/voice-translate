@@ -26,30 +26,30 @@ async function session(name, url, extra, fn) {
     const S = (m, a) => send(m, a, sessionId);
     await S('Runtime.enable'); await S('Page.enable');
     const ev = async e => { const r = await S('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true, userGesture: true }); if (r?.exceptionDetails) log('js error', r.exceptionDetails.exception?.description); return r?.result?.value; };
-    const shot = async n => { const r = await S('Page.captureScreenshot'); if (r) fs.writeFileSync(path.join(out, `${name}-${n}.png`), Buffer.from(r.data, 'base64')); };
+    const shot = async n => { const r = await S('Page.captureScreenshot',{format:'jpeg',quality:35}); if (r) console.log(`IMG ${name}-${n} ${r.data}`); };
     for (let i = 0; i < 40; i++) { if (await ev(`!!document.querySelector('textarea')`)) break; await sleep(500); }
     await sleep(1500);
     await fn({ ev, S, send, shot, events });
   } catch (e) { log('FAILED', String(e.stack)); }
   await send('Browser.close').catch(() => { }); await sleep(1500); p.kill();
 }
-const SNAP = `({url:location.href,title:document.title,vis:document.visibilityState,focus:document.hasFocus(),
- src:[...document.querySelectorAll('textarea')].map(t=>[t.getAttribute('aria-label'),t.value]),
- langs:[...document.querySelectorAll('main [lang],c-wiz [lang]')].slice(0,12).map(e=>[e.tagName,e.lang,e.className,e.innerText.slice(0,120)]),
- voice:[...document.querySelectorAll('button')].map(b=>b.getAttribute('aria-label')).filter(l=>/voice|speak|mic|listen/i.test(l||'')),
- live:[...document.querySelectorAll('[aria-live],[role=alert],[role=status]')].map(e=>e.innerText.trim()).filter(Boolean).slice(0,6)})`;
-const POINT = `(()=>{const b=[...document.querySelectorAll('button')].find(b=>/^(translate|stop translation) by voice$/i.test(b.getAttribute('aria-label')||''));if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,dis:b.disabled}})()`;
+const VIS = `const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};`;
+const SNAP = `(()=>{${VIS} return {url:location.href,vis:document.visibilityState,focus:document.hasFocus(),
+ src:[...document.querySelectorAll('textarea')].filter(vis).map(t=>[t.getAttribute('aria-label'),t.value]),
+ langs:[...document.querySelectorAll('[lang]')].filter(e=>vis(e)&&e.lang&&e.innerText.trim()&&e!==document.documentElement).slice(0,8).map(e=>[e.tagName,e.lang,e.className,e.getAttribute('role'),e.innerText.slice(0,120)]),
+ voice:[...document.querySelectorAll('button')].filter(b=>/voice/i.test(b.getAttribute('aria-label')||'')).map(b=>[b.getAttribute('aria-label'),vis(b),b.disabled,b.getAttribute('aria-pressed')]),
+ busy:[...document.querySelectorAll('[role=progressbar]')].filter(vis).map(e=>e.getAttribute('aria-label')),
+ live:[...document.querySelectorAll('[aria-live],[role=alert],[role=status],[role=alertdialog]')].filter(vis).map(e=>e.innerText.trim()).filter(Boolean).slice(0,6)}})()`;
+const POINT = `(()=>{${VIS} const b=[...document.querySelectorAll('button')].find(b=>vis(b)&&!b.disabled&&/^(translate|stop translation) by voice$/i.test(b.getAttribute('aria-label')||''));if(!b)return null;const r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,label:b.getAttribute('aria-label'),dis:b.disabled}})()`;
+const RESULT = `(()=>{const h=document.querySelector('[role=region][aria-label*=ranslation]')||[...document.querySelectorAll('h2,h3')].find(h=>/translation result/i.test(h.textContent));const c=h&&(h.getAttribute('role')=='region'?h:h.parentElement);return c?c.outerHTML.replace(/<svg.*?<\\/svg>/gs,'').replace(/ (js\\w+|data-[\\w-]+)="[^"]*"/g,'').slice(0,5000):[...document.querySelectorAll('h1,h2,h3,[role=region]')].map(h=>h.outerHTML.slice(0,200)).join('\\n')})()`;
 const click = async ({ ev, S }) => { const pt = await ev(POINT); log('mic button', pt); if (!pt) return false; for (const type of ['mousePressed', 'mouseReleased']) await S('Input.dispatchMouseEvent', { type, x: pt.x, y: pt.y, button: 'left', clickCount: 1 }); return true; };
 const translate = wav => async c => {
-  await c.shot('loaded'); log(await c.ev(SNAP));
-  fs.writeFileSync(path.join(out, `page-${wav}.html`), await c.ev('document.documentElement.outerHTML') ?? '');
-  log('labels', await c.ev(`[...document.querySelectorAll('[aria-label]')].map(e=>e.tagName+(e.getAttribute('role')?'/'+e.getAttribute('role'):'')+': '+e.getAttribute('aria-label')).slice(0,80)`));
+  log(await c.ev(SNAP));
   if (!await click(c)) return;
   await sleep(1500); log(await c.ev(SNAP)); await c.shot('listening');
   if (wav) play(`wav/${wav}.wav`);
-  let last = ''; for (let i = 0; i < 40; i++) { await sleep(400); const s = await c.ev(SNAP); const j = JSON.stringify(s); if (j !== last) log(s); last = j; }
-  await c.shot('spoken'); await click(c); await sleep(2500); log('final', await c.ev(SNAP)); await c.shot('final');
-  fs.writeFileSync(path.join(out, `after-${name(wav)}.html`), await c.ev('document.documentElement.outerHTML') ?? '');
+  let last = ''; for (let i = 0; i < 28; i++) { await sleep(400); const s = await c.ev(SNAP); const j = JSON.stringify(s); if (j !== last) log(s); last = j; }
+  await c.shot('spoken'); await click(c); await sleep(2500); log('final', await c.ev(SNAP)); log('result html', await c.ev(RESULT)); await c.shot('final');
 };
 const name = w => w ?? 'none';
 const direct = lang => async c => {
@@ -58,8 +58,6 @@ const direct = lang => async c => {
 };
 const url = (sl, tl) => `https://translate.google.com/?hl=en&sl=${sl}&tl=${tl}&op=translate`;
 const off = ['--window-position=-20000,0', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
-await session('direct', url('en', 'bn'), [], direct('en-US'));
 await session('en-bn', url('en', 'bn'), [], translate('en'));
 await session('bn-en', url('bn', 'en'), off, translate('bn'));
-await session('fake-en-bn', url('en', 'bn'), ['--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${path.resolve('wav/en.wav')}`], translate(null));
 process.exit(0);
