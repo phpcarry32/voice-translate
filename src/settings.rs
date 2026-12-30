@@ -56,7 +56,7 @@ impl Default for Settings {
             compact: false,
             position: None,
             size: (DEFAULT_W, DEFAULT_H),
-            opacity: 0.92,
+            opacity: 1.0,
             start_key: Hotkey::DEFAULT.to_string(),
             stop_key: Hotkey::DEFAULT_STOP.to_string(),
             microphone: None,
@@ -127,6 +127,11 @@ pub fn keep_on_screen(win: Area, monitors: &[Area]) -> Area {
     if visible * 2 >= i64::from(win.w) * i64::from(win.h) {
         return win;
     }
+    move_on_screen(win, monitors)
+}
+
+/// Moves a window fully into the nearest work area.
+pub fn move_on_screen(win: Area, monitors: &[Area]) -> Area {
     let distance = |m: &Area| {
         let d = |a: i32, al: i32, b: i32, bl: i32| {
             (i64::from(a) + i64::from(al / 2)) - (i64::from(b) + i64::from(bl / 2))
@@ -162,6 +167,18 @@ mod tests {
             w: 360,
             h: 420,
         }
+    }
+
+    #[test]
+    fn moves_fully_on_screen() {
+        let screen = [Area {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1040,
+        }];
+        assert_eq!(move_on_screen(at(1700, 800), &screen), at(1560, 620));
+        assert_eq!(move_on_screen(at(5, 5), &screen), at(5, 5));
     }
 
     #[test]

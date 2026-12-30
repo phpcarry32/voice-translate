@@ -305,6 +305,10 @@ mod win {
     pub fn run() {
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            let _ = windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            );
         }
         let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
         let exe = std::fs::canonicalize(&args[0]).unwrap();
@@ -650,21 +654,27 @@ mod win {
             key(k, false);
             key(k, true);
         };
-        for round in 1..=2 {
+        for round in 1..=3 {
             let before = text_of(edit);
             tap(VK_F8);
             tap(VK_F9);
             let ok = t.wait_light(Light::Red, 30);
             t.check(&format!("keyboard {round}: starts"), ok);
             play(&wavs.join("en.wav"));
-            ms(800);
+            ms(200);
             tap(VK_F8);
+            let end = Instant::now();
             let ok = t.wait_light(Light::Mint, 20);
+            println!(
+                "  typed {:.1} s after finishing",
+                end.elapsed().as_secs_f32()
+            );
             let text = text_of(edit);
-            println!("  Notepad: {text}");
+            let new = text.strip_prefix(before.as_str()).unwrap_or_default();
+            println!("  Notepad: {new}");
             t.check(
-                &format!("keyboard {round}: Bangla text in Notepad"),
-                ok && bangla(&text) > bangla(&before) + 15 && text.ends_with(' '),
+                &format!("keyboard {round}: the first and the last words are typed"),
+                ok && new.contains("সকাল") && new.contains("চা ") && new.ends_with(' '),
             );
             ms(2500);
         }
@@ -676,7 +686,7 @@ mod win {
         t.check("silence: listens", ok);
         ms(1500);
         tap(VK_F8);
-        ms(5000);
+        ms(8000);
         t.shot("no-speech");
         t.check("silence: types nothing", text_of(edit) == before);
         let _ = form.process.kill();

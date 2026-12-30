@@ -61,7 +61,7 @@ mod win {
             inside: false,
             pressed: false,
             reduced_motion: false,
-            opacity: 0.92,
+            opacity: 1.0,
             notice: None,
             start_key: "Ctrl+Alt+Space",
             stop_key: "Space",

@@ -132,6 +132,19 @@ fn waits_for_the_last_words_and_their_translation() {
 
 #[test]
 #[ignore = "needs Chrome"]
+fn the_last_words_are_waited_for() {
+    let r = start("behind", true);
+    r.go(1);
+    r.listen();
+    assert!(matches!(r.next(), E::Live { .. }));
+    std::thread::sleep(Duration::from_millis(700));
+    r.engine.send(engine::Command::Stop);
+    assert_eq!(r.step(), E::Translating);
+    assert!(matches!(r.step(), E::Final { text, .. } if text == "শুভ সকাল চা"));
+}
+
+#[test]
+#[ignore = "needs Chrome"]
 fn finishes_when_google_stops_listening() {
     let r = start("selfstop", true);
     r.go(1);

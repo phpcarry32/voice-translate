@@ -47,6 +47,7 @@ const SNAPSHOT: &str = r#"(() => {
     translation: out ? out.innerText : '',
     busy: /^\s*Translating\b/m.test(text),
     failed: /^\s*Translation error\s*$/m.test(text),
+    pending: !!window.__voiceTranslatePending,
     mic_error: !!window.__voiceTranslateMicError,
     mic: !mic ? 'missing' : mic.disabled ? 'disabled' : /^stop/i.test(label(mic)) ? 'on' : 'off',
     x: box ? box.x + box.width / 2 : 0,
@@ -54,17 +55,27 @@ const SNAPSHOT: &str = r#"(() => {
   });
 })()"#;
 
-/// The page always listens to the Windows default microphone. When the user
-/// chose another one, its audio track is handed to Chrome's speech recognition
-/// at the moment the page starts it. `NAME` is replaced by a JSON string.
-const CHOOSE_MIC: &str = r#"((name) => {
+/// Follows Chrome's speech recognition, to know whether words are still being
+/// worked out. The page always listens to the Windows default microphone; when
+/// the user chose another one, its audio track is handed to the recognition at
+/// the moment the page starts it. `NAME` is replaced by a JSON string or null.
+const PREPARE: &str = r#"((name) => {
   const p = window.webkitSpeechRecognition && webkitSpeechRecognition.prototype;
   if (!p) return 'missing';
   window.__voiceTranslateMic = name;
   window.__voiceTranslateMicError = false;
+  window.__voiceTranslatePending = false;
   if (p.__voiceTranslateStart) return 'ok';
   const start = p.__voiceTranslateStart = p.start;
+  const followed = new WeakSet();
   p.start = function () {
+    if (!followed.has(this)) {
+      followed.add(this);
+      this.addEventListener('result', e => {
+        window.__voiceTranslatePending = !e.results[e.results.length - 1].isFinal;
+      });
+      this.addEventListener('end', () => { window.__voiceTranslatePending = false; });
+    }
     const wanted = window.__voiceTranslateMic;
     if (!wanted) return start.call(this);
     (async () => {
@@ -81,8 +92,8 @@ const CHOOSE_MIC: &str = r#"((name) => {
   return 'ok';
 })(NAME)"#;
 
-pub fn choose_mic_script(name: &str) -> String {
-    CHOOSE_MIC.replace("NAME", &serde_json::Value::from(name).to_string())
+pub fn prepare_script(microphone: Option<&str>) -> String {
+    PREPARE.replace("NAME", &serde_json::Value::from(microphone).to_string())
 }
 
 pub fn snapshot_script(mode: Mode) -> String {
@@ -110,6 +121,8 @@ pub struct Snapshot {
     pub translation: String,
     pub busy: bool,
     pub failed: bool,
+    /// Chrome is still working out the last words.
+    pub pending: bool,
     /// The chosen microphone could not be opened.
     pub mic_error: bool,
     pub mic: Mic,
@@ -168,6 +181,7 @@ mod tests {
             translation: String::new(),
             busy: false,
             failed: false,
+            pending: false,
             mic_error: false,
             mic: Mic::Missing,
             x: 0.0,
@@ -186,8 +200,9 @@ mod tests {
 
     #[test]
     fn microphone_names_are_quoted() {
-        let s = choose_mic_script("a\"b\\c");
+        let s = prepare_script(Some("a\"b\\c"));
         assert!(s.ends_with(r#")("a\"b\\c")"#), "{s}");
+        assert!(prepare_script(None).ends_with(")(null)"));
     }
 
     #[test]

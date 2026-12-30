@@ -17,11 +17,13 @@ PAGE = """<!doctype html><title>Mock</title>
 const scenario = '%s', $ = q => document.querySelector(q), src = $('textarea');
 const show = t => $('#out').innerHTML = `<span lang=bn>${t}</span>`;
 const later = (ms, f) => setTimeout(f, ms);
+let stopped = false;
 const off = () => mic.setAttribute('aria-label', 'Translate by voice');
 mic.onclick = e => {
   if (!e.isTrusted || scenario == 'blocked') return;
   if (mic.ariaLabel.startsWith('Stop')) {
     off();
+    stopped = true;
     // The last word arrives after stopping, its translation later still.
     if (scenario == 'speech') {
       later(300, () => src.value = 'good morning tea');
@@ -34,6 +36,10 @@ mic.onclick = e => {
   if (scenario == 'silence') return;
   later(300, () => src.value = 'good');
   later(500, () => { src.value = 'good morning'; show('শুভ সকাল'); });
+  // Recognition runs behind the voice; the page drops what comes too late.
+  if (scenario == 'behind') later(1500, () => {
+    if (!stopped) { src.value = 'good morning tea'; show('শুভ সকাল চা'); }
+  });
   if (scenario == 'selfstop') later(1500, off);
 };
 </script>""" % scenario

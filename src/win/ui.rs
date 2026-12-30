@@ -138,7 +138,11 @@ impl View<'_> {
                     hint(format!("Version {} can be installed.", r.version))
                 }
                 (_, _, "") => hint("Click a text field, then the microphone.".into()),
-                (_, _, k) => hint(format!("Click a text field and press {k}")),
+                (_, _, k) => {
+                    // Keeps the shortcut on one line.
+                    let k = k.replace('+', "\u{2060}+\u{2060}");
+                    hint(format!("Click a text field and press {k}"))
+                }
             },
             Phase::Starting => hint("Speak when this turns red.".into()),
             Phase::Listening if self.source.is_empty() => {
@@ -385,6 +389,7 @@ impl<'a> Painter<'a> {
             unsafe {
                 let l = self.layout(s, r, w!("Segoe UI"), size, bold, centered)?;
                 let mut y = r.y;
+                let mut clip = r;
                 if fit == Fit::Line {
                     l.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                     l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
@@ -397,11 +402,15 @@ impl<'a> Painter<'a> {
                 } else {
                     let mut m = DWRITE_TEXT_METRICS::default();
                     l.GetMetrics(&mut m)?;
-                    y += (r.h - m.height).min(0.0);
+                    // Only whole lines: the newest ones when there are many.
+                    let line = m.height / m.lineCount.max(1) as f32;
+                    let room = ((r.h + 1.0) / line).floor().max(1.0);
+                    y -= (m.lineCount as f32 - room).max(0.0) * line;
+                    clip.h = room * line;
                 }
                 self.gpu
                     .dc
-                    .PushAxisAlignedClip(&rectf(r), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                    .PushAxisAlignedClip(&rectf(clip), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 self.gpu.dc.DrawTextLayout(
                     Vector2::new(r.x, y),
                     &l,
@@ -502,10 +511,14 @@ fn panel(p: &Painter, v: &View, shape: (Rect, f32)) -> Result<()> {
     mic(p, v, l.mic)?;
 
     let metered = matches!(v.phase, Phase::Listening | Phase::Translating);
-    if metered && !v.inside {
-        wave(p, v, l.wave);
-    }
     let mut status = l.status;
+    if metered && !v.inside {
+        // The time stays readable in a narrow widget.
+        let more = (112.0 - status.w).clamp(0.0, l.wave.w / 2.0);
+        status.w += more;
+        let r = l.wave;
+        wave(p, v, Rect::new(r.x + more, r.y, r.w - more, r.h));
+    }
     if !metered && !v.inside {
         status.w = w - 14.0 - status.x;
     }
@@ -715,7 +728,7 @@ fn settings(p: &Painter, v: &View, w: f32, h: f32) {
             Hit::StopKey => "Finish shortcut",
             Hit::Microphone => "Microphone",
             Hit::Switch(Switch::SpaceAfter) => "Space after text",
-            Hit::Opacity => "Background",
+            Hit::Opacity => "Opacity",
             Hit::Switch(Switch::OnTop) => "Always on top",
             Hit::Switch(Switch::Autostart) => "Start with Windows",
             Hit::Switch(Switch::AutoUpdate) => "Look for updates daily",

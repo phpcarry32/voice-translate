@@ -58,6 +58,11 @@ impl Settler {
         }
     }
 
+    /// How long the recognised text has been the same.
+    pub fn source_quiet(&self, now: Instant) -> Duration {
+        self.source.quiet(now)
+    }
+
     pub fn source(&self) -> &str {
         &self.source.text
     }

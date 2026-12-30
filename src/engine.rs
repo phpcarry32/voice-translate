@@ -23,6 +23,12 @@ const CLICK_AGAIN: Duration = Duration::from_millis(2500);
 const FINISH_TIMEOUT: Duration = Duration::from_secs(15);
 /// The last words may arrive a little after voice input was switched off.
 const LATE_WORDS: Duration = Duration::from_millis(2500);
+/// Recognised text that stays the same this long is complete.
+const CAUGHT_UP: Duration = Duration::from_millis(1500);
+/// The same, while Chrome says that it is still working on the last words.
+const CAUGHT_UP_PENDING: Duration = Duration::from_millis(3000);
+/// For someone who goes on speaking after finishing.
+const CATCH_UP_MAX: Duration = Duration::from_secs(8);
 /// Chrome is closed after this long without use, to give its memory back.
 const IDLE_CLOSE: Duration = Duration::from_secs(5 * 60);
 
@@ -218,10 +224,9 @@ impl Worker {
         self.open(mode)?;
         let mut snap = self.wait_ready(mode)?;
 
-        if let Some(name) = microphone {
-            let script = page::choose_mic_script(name);
-            self.browser()?.client.eval(&script)?;
-        }
+        self.browser()?
+            .client
+            .eval(&page::prepare_script(microphone))?;
         // A real click at the button, exactly as a user would do it.
         self.browser()?.click(snap.x, snap.y)?;
         let deadline = Instant::now() + MIC_TIMEOUT;
@@ -254,6 +259,13 @@ impl Worker {
             snap = self.observe(mode, &mut settler, &mut shown)?;
         }
         self.emit(EngineEvent::Translating);
+        // Recognition runs behind the voice, and the page drops words that
+        // come after it was switched off. So let it catch up first.
+        let finished = Instant::now();
+        while snap.mic == Mic::On && !caught_up(&settler, snap.pending, finished) {
+            self.tick()?;
+            snap = self.observe(mode, &mut settler, &mut shown)?;
+        }
         if snap.mic == Mic::On {
             self.browser()?.click(snap.x, snap.y)?;
         }
@@ -398,6 +410,22 @@ impl Worker {
             }
         }
     }
+}
+
+/// Whether all that was said before `finished` has been recognised.
+fn caught_up(settler: &Settler, pending: bool, finished: Instant) -> bool {
+    let now = Instant::now();
+    let waited = now.duration_since(finished);
+    let quiet = settler.source_quiet(now);
+    let enough = if pending {
+        CAUGHT_UP_PENDING
+    } else if settler.source().is_empty() {
+        LATE_WORDS
+    } else {
+        CAUGHT_UP
+    };
+    // Words spoken just before finishing need a moment even after a pause.
+    (quiet >= enough && waited >= CAUGHT_UP / 2) || waited >= CATCH_UP_MAX
 }
 
 fn offline_or(snap: &Snapshot, other: Problem) -> Problem {

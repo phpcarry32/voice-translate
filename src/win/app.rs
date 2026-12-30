@@ -361,15 +361,18 @@ impl App {
 
     fn keep_visible(&mut self) {
         let r = self.rect();
-        let a = settings::keep_on_screen(
-            Area {
-                x: r.left,
-                y: r.top,
-                w: r.right - r.left,
-                h: r.bottom - r.top,
-            },
-            &work_areas(),
-        );
+        let now = Area {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: r.bottom - r.top,
+        };
+        // Every row of the settings must be reachable.
+        let a = if self.page == Page::Settings {
+            settings::move_on_screen(now, &work_areas())
+        } else {
+            settings::keep_on_screen(now, &work_areas())
+        };
         if (a.x, a.y) != (r.left, r.top) {
             self.place(a.x, a.y, None);
         }
