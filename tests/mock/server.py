@@ -18,11 +18,11 @@ const scenario = '%s', $ = q => document.querySelector(q), src = $('textarea');
 const show = t => $('#out').innerHTML = `<span lang=bn>${t}</span>`;
 const later = (ms, f) => setTimeout(f, ms);
 let stopped = false;
-const ask = (text, ms, answer) => {
-  const x = new XMLHttpRequest();
-  x.onload = () => show(answer);
-  x.open('POST', '/answer?' + ms);
-  x.send('f.req=' + encodeURIComponent(JSON.stringify([[JSON.stringify([text, 'en', 'bn'])]])));
+// Asks the way Google's page does: a Request object with a form in it.
+const ask = async (text, ms, answer) => {
+  const body = 'f.req=' + encodeURIComponent(JSON.stringify([[JSON.stringify([text, 'en', 'bn'])]]));
+  await fetch(new Request('/batchexecute?' + ms, { method: 'POST', body }));
+  show(answer);
 };
 const off = () => mic.setAttribute('aria-label', 'Translate by voice');
 mic.onclick = e => {

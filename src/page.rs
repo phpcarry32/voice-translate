@@ -69,17 +69,31 @@ const PREPARE: &str = r#"((name) => {
     const clean = window.__voiceTranslateClean = s => s
       .replace(/\\+u([0-9a-f]{4})/gi, (_, c) => String.fromCharCode(parseInt(c, 16)))
       .toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
-    const send = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.send = function (body) {
-      if (typeof body === 'string') {
-        let text = body.replace(/\+/g, ' ');
+    const follow = async (sent, answer) => {
+      const request = { text: '', done: false };
+      requests.push(request);
+      if (requests.length > 60) requests.shift();
+      try {
+        let text = (await sent).replace(/\+/g, ' ');
         try { text = decodeURIComponent(text); } catch {}
-        const request = { text: clean(text), done: false };
-        requests.push(request);
-        if (requests.length > 30) requests.shift();
-        this.addEventListener('loadend', () => { request.done = true; }, { once: true });
-      }
-      return send.apply(this, arguments);
+        request.text = clean(text);
+        await (await answer).clone().text();
+      } catch {}
+      request.done = true;
+    };
+    const original = window.fetch;
+    window.fetch = function (resource, options) {
+      let sent;
+      try {
+        // Copied first, because sending uses the body up.
+        if (/batchexecute/.test(resource.url || resource)) {
+          sent = options && typeof options.body === 'string' ? Promise.resolve(options.body)
+            : resource.clone().text();
+        }
+      } catch {}
+      const answer = original.apply(this, arguments);
+      if (sent) follow(sent, answer);
+      return answer;
     };
   }
   const p = window.webkitSpeechRecognition && webkitSpeechRecognition.prototype;
