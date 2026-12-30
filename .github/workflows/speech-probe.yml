@@ -1,0 +1,36 @@
+name: Speech probe
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['tools/probe/**', '.github/workflows/speech-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: LABSN/sound-ci-helpers@v1
+      - name: Make synthetic speech
+        shell: pwsh
+        run: |
+          mkdir wav
+          Start-Service audiosrv -ErrorAction Continue
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
+          pip install piper-tts
+          foreach ($v in 'en_US-lessac-medium','bn_BD-google-medium') { python -m piper.download_voices $v }
+          ls *.onnx
+          python -m piper -m en_US-lessac-medium -f wav/en.wav -- "Good morning. How are you today? I would like to drink a cup of tea."
+          [IO.File]::WriteAllText("$pwd/bn.txt", "আপনি কেমন আছেন? আমি এক কাপ চা খেতে চাই।")
+          python -m piper -m bn_BD-google-medium -f wav/bn.wav -i bn.txt
+          ls wav
+      - run: node tools/probe/probe.mjs probe-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe
+          path: |
+            probe-out
+            wav
