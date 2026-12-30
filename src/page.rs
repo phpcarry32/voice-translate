@@ -1,0 +1,168 @@
+//! Everything that depends on how the Google Translate page is built.
+//!
+//! If Google changes the page, this is the only file to repair. The page is
+//! always opened in English (`hl=en`) so the accessible names are predictable,
+//! and elements are found by role, label and language, never by class name.
+
+use crate::mode::Mode;
+use serde::Deserialize;
+
+pub const ORIGIN: &str = "https://translate.google.com";
+
+pub fn url(mode: Mode) -> String {
+    format!(
+        "{ORIGIN}/?hl=en&sl={}&tl={}&op=translate",
+        mode.source(),
+        mode.page_target()
+    )
+}
+
+/// Reads the state of the page. `LANG` is replaced by the target language.
+const SNAPSHOT: &str = r#"(() => {
+  const vis = e => {
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden';
+  };
+  const all = (q, root = document) => [...root.querySelectorAll(q)].filter(vis);
+  const label = e => (e.getAttribute('aria-label') || '').trim();
+  const input = all('textarea').find(e => /^source text$/i.test(label(e)));
+  // The page holds a second, hidden and disabled button with the same label.
+  const mic = all('button').find(e => /^(stop )?translat(e|ion) by voice$/i.test(label(e)));
+  const region = [...document.querySelectorAll('[role=region]')].find(e => {
+    const by = document.getElementById(e.getAttribute('aria-labelledby') || '');
+    return /^translation results?$/i.test(label(e) || (by ? by.textContent.trim() : ''));
+  });
+  const out = region && all('[lang="LANG"]', region).find(e => !e.closest('button'));
+  const text = region ? region.innerText : '';
+  const box = mic && mic.getBoundingClientRect();
+  return JSON.stringify({
+    host: location.hostname,
+    path: location.pathname,
+    loaded: document.readyState === 'complete',
+    online: navigator.onLine,
+    captcha: !!document.querySelector('form#captcha-form, iframe[src*="/recaptcha/"][title*="challenge"]')
+      || location.pathname.startsWith('/sorry'),
+    has_source: !!input,
+    source: input ? input.value : '',
+    translation: out ? out.innerText : '',
+    busy: /^\s*Translating\b/m.test(text),
+    failed: /^\s*Translation error\s*$/m.test(text),
+    mic: !mic ? 'missing' : mic.disabled ? 'disabled' : /^stop/i.test(label(mic)) ? 'on' : 'off',
+    x: box ? box.x + box.width / 2 : 0,
+    y: box ? box.y + box.height / 2 : 0,
+  });
+})()"#;
+
+pub fn snapshot_script(mode: Mode) -> String {
+    SNAPSHOT.replace("LANG", mode.page_target())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mic {
+    Missing,
+    Disabled,
+    Off,
+    On,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Snapshot {
+    pub host: String,
+    pub path: String,
+    pub loaded: bool,
+    pub online: bool,
+    pub captcha: bool,
+    pub has_source: bool,
+    pub source: String,
+    pub translation: String,
+    pub busy: bool,
+    pub failed: bool,
+    pub mic: Mic,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Voice input can be used.
+    Ready,
+    Loading,
+    /// Consent, sign-in or CAPTCHA: only the user may answer it.
+    NeedsUser,
+    Offline,
+}
+
+impl Snapshot {
+    pub fn kind(&self) -> Kind {
+        if self.captcha {
+            return Kind::NeedsUser;
+        }
+        if self.host == "translate.google.com" {
+            return if self.has_source && matches!(self.mic, Mic::Off | Mic::On) {
+                Kind::Ready
+            } else {
+                Kind::Loading
+            };
+        }
+        // Chrome's own error page.
+        if self.host == "chromewebdata" {
+            return Kind::Offline;
+        }
+        if self.host.is_empty() || !self.loaded {
+            return Kind::Loading;
+        }
+        // consent.google.com, accounts.google.com, www.google.com/sorry, or
+        // anything else we did not ask for.
+        Kind::NeedsUser
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(host: &str) -> Snapshot {
+        Snapshot {
+            host: host.into(),
+            path: "/".into(),
+            loaded: true,
+            online: true,
+            captcha: false,
+            has_source: false,
+            source: String::new(),
+            translation: String::new(),
+            busy: false,
+            failed: false,
+            mic: Mic::Missing,
+            x: 0.0,
+            y: 0.0,
+        }
+    }
+
+    #[test]
+    fn urls() {
+        assert_eq!(
+            url(Mode::EnBn),
+            "https://translate.google.com/?hl=en&sl=en&tl=bn&op=translate"
+        );
+        assert!(url(Mode::BnBn).contains("sl=bn&tl=en"));
+    }
+
+    #[test]
+    fn classifies_pages() {
+        assert_eq!(snap("consent.google.com").kind(), Kind::NeedsUser);
+        assert_eq!(snap("accounts.google.com").kind(), Kind::NeedsUser);
+        assert_eq!(snap("chromewebdata").kind(), Kind::Offline);
+        assert_eq!(snap("").kind(), Kind::Loading);
+        let mut s = snap("translate.google.com");
+        assert_eq!(s.kind(), Kind::Loading);
+        s.has_source = true;
+        s.mic = Mic::Disabled;
+        assert_eq!(s.kind(), Kind::Loading);
+        s.mic = Mic::Off;
+        assert_eq!(s.kind(), Kind::Ready);
+        s.captcha = true;
+        assert_eq!(s.kind(), Kind::NeedsUser);
+    }
+}

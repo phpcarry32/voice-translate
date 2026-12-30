@@ -1,0 +1,51 @@
+# Speaks synthetic sentences to the finished program through a virtual audio
+# cable and checks what Google Translate makes it type. This depends on
+# Google's page, so it is separate from CI.
+name: Live check
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths: ['src/**', 'examples/e2e.rs', '.github/workflows/live.yml']
+permissions:
+  contents: read
+concurrency:
+  group: live-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: live-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+      - run: cargo build --locked --release --bin voice-translate --example e2e
+      - name: Make synthetic speech
+        shell: pwsh
+        run: |
+          mkdir wav
+          pip install -q piper-tts
+          foreach ($v in 'en_US-lessac-medium', 'bn_BD-google-medium') { python -m piper.download_voices $v }
+          python -m piper -m en_US-lessac-medium -f wav/en.wav -- "Good morning. How are you today? I would like to drink a cup of tea."
+          [IO.File]::WriteAllText("$pwd/bn.txt", "আপনি কেমন আছেন? আমি এক কাপ চা খেতে চাই।")
+          python -m piper -m bn_BD-google-medium -f wav/bn.wav -i bn.txt
+      - run: target/release/examples/e2e.exe target/release/voice-translate.exe pictures wav
+        env:
+          PYTHONIOENCODING: utf-8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-pictures
+          path: pictures/*.png
+      - name: Preview in log (temporary)
+        if: always()
+        shell: pwsh
+        run: |
+          pip install -q pillow
+          python -c "import glob,io,base64,os;from PIL import Image`nfor f in glob.glob('pictures/*.png'):`n i=Image.open(f).convert('RGB');b=io.BytesIO();i.save(b,'JPEG',quality=60);print('IMG',os.path.basename(f)[:-4],base64.b64encode(b.getvalue()).decode())"
