@@ -37,7 +37,7 @@ mic.onclick = e => {
   later(300, () => src.value = 'good');
   later(500, () => { src.value = 'good morning'; show('শুভ সকাল'); });
   // Recognition runs behind the voice; the page drops what comes too late.
-  if (scenario == 'behind') later(1500, () => {
+  if (scenario == 'behind') later(1100, () => {
     if (!stopped) { src.value = 'good morning tea'; show('শুভ সকাল চা'); }
   });
   if (scenario == 'selfstop') later(1500, off);

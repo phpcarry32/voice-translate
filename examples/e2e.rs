@@ -388,8 +388,8 @@ mod win {
         let r = rect(t.hwnd);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         drag(
-            (r.left + w / 2, r.top + 4 + h / 2),
-            (r.left + w / 2 - 90, r.top + 4 + h / 2 - 70),
+            (r.left + w / 2, r.top + h - 60),
+            (r.left + w / 2 - 90, r.top + h - 130),
         );
         let m = rect(t.hwnd);
         t.check(
@@ -442,7 +442,7 @@ mod win {
             let (x, y) = page.iter().find(|h| h.0 == hit).unwrap().1.center();
             click(big.left + (x * s) as i32, big.top + (y * s) as i32);
         };
-        t.check("settings get more room", big.bottom - big.top > 2 * h);
+        t.check("settings get more room", big.bottom - big.top > h);
         t.check("clicks never took the focus", foreground() == pad.window);
 
         // Change the finish shortcut to F8 and look for it in the file.

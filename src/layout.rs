@@ -128,78 +128,88 @@ pub fn hit(hits: &Hits, x: f32, y: f32) -> Option<Hit> {
         .map(|(h, _)| *h)
 }
 
-const PAD: f32 = 14.0;
-const BUTTON: f32 = 24.0;
+const PAD: f32 = 16.0;
+const BUTTON: f32 = 30.0;
 
-/// The widget: a round microphone on the left, state and text beside it, and
-/// one slim row below for the languages or for what can be done right now.
 #[derive(Debug)]
 pub struct Panel {
+    pub title: Rect,
+    pub modes: Rect,
     pub mic: Rect,
+    pub waves: [Rect; 2],
     pub status: Rect,
-    /// Level meter, at the right end of the status line.
-    pub wave: Rect,
     pub text: Rect,
-    /// The language row, when no action takes its place.
-    pub modes: Option<Rect>,
     pub hits: Hits,
 }
 
-fn buttons(right: f32, y: f32, all: &[Hit], hits: &mut Hits) {
-    let mut x = right;
-    for h in all.iter().rev() {
+fn header(w: f32, buttons: &[Hit], hits: &mut Hits) -> Rect {
+    let y = 12.0;
+    let mut x = w - PAD + 4.0;
+    for h in buttons.iter().rev() {
         x -= BUTTON;
         hits.push((*h, Rect::new(x, y, BUTTON, BUTTON)));
     }
+    Rect::new(PAD, y, x - PAD - 6.0, BUTTON)
 }
 
 pub fn panel(w: f32, h: f32, actions: &[Action]) -> Panel {
     let mut hits = Vec::new();
-    let row_h = 28.0;
-    let row = Rect::new(PAD, h - PAD - row_h + 2.0, w - 2.0 * PAD, row_h);
-    let top = Rect::new(PAD, PAD - 2.0, w - 2.0 * PAD, row.y - 10.0 - (PAD - 2.0));
-
-    let d = top.h.min(w * 0.26).clamp(52.0, 112.0);
-    let mic = Rect::new(PAD, top.y + (top.h - d) / 2.0, d, d);
-    hits.push((Hit::Mic, mic));
-
-    let x = mic.x + d + 14.0;
-    let line = 24.0;
-    let right = w - PAD + 4.0;
-    // The text block is centred on the microphone.
-    let text_h = (top.h - line).clamp(36.0, 170.0);
-    let y = top.y + (top.h - line - text_h).max(0.0) / 2.0;
-    buttons(
-        right,
-        y,
+    let title = header(
+        w,
         &[Hit::Settings, Hit::Pin, Hit::Compact, Hit::Hide],
         &mut hits,
     );
-    let wave = Rect::new(right - 4.0 * BUTTON, y, 4.0 * BUTTON - 4.0, line);
-    let status = Rect::new(x, y, wave.x - x - 4.0, line);
-    let text = Rect::new(x, y + line, w - PAD - x, text_h);
+
+    let modes = Rect::new(PAD, title.y + title.h + 10.0, w - 2.0 * PAD, 38.0);
+    let seg = modes.w / 3.0;
+    for (i, m) in Mode::ALL.into_iter().enumerate() {
+        let r = Rect::new(modes.x + seg * i as f32, modes.y, seg, modes.h);
+        hits.push((Hit::Mode(m), r));
+    }
+
+    let actions_h = 34.0;
+    let actions_y = h - PAD - actions_h;
+    let free = actions_y - (modes.y + modes.h);
+    let text_h = (free * 0.30).clamp(40.0, 150.0);
+    let status_h = 24.0;
+    let text = Rect::new(
+        PAD + 6.0,
+        actions_y - 8.0 - text_h,
+        w - 2.0 * PAD - 12.0,
+        text_h,
+    );
+    let status = Rect::new(PAD, text.y - 4.0 - status_h, w - 2.0 * PAD, status_h);
+
+    let top = modes.y + modes.h;
+    let area = status.y - top;
+    // The rings around the button need room too.
+    let d = (area * 0.72).min(w * 0.34).clamp(56.0, 170.0);
+    let (cx, cy) = (w / 2.0, top + area / 2.0);
+    let mic = Rect::new(cx - d / 2.0, cy - d / 2.0, d, d);
+    let gap = d * 0.24;
+    let wave_w = mic.x - gap - PAD;
+    let wave_h = d * 0.62;
+    let waves = [
+        Rect::new(PAD, cy - wave_h / 2.0, wave_w, wave_h),
+        Rect::new(mic.x + d + gap, cy - wave_h / 2.0, wave_w, wave_h),
+    ];
+    hits.push((Hit::Mic, mic));
 
     let n = actions.len() as f32;
-    if actions.is_empty() {
-        let seg = row.w / 3.0;
-        for (i, m) in Mode::ALL.into_iter().enumerate() {
-            let r = Rect::new(row.x + seg * i as f32, row.y, seg, row.h);
-            hits.push((Hit::Mode(m), r));
-        }
-    } else {
-        let bw = (row.w - 8.0 * (n - 1.0)) / n;
-        for (i, a) in actions.iter().enumerate() {
-            let r = Rect::new(row.x + (bw + 8.0) * i as f32, row.y, bw, row.h);
-            hits.push((Hit::Action(*a), r));
-        }
+    let bw = 134.0_f32.min((w - 2.0 * PAD - 8.0 * (n - 1.0).max(0.0)) / n.max(1.0));
+    let mut x = (w - bw * n - 8.0 * (n - 1.0).max(0.0)) / 2.0;
+    for a in actions {
+        hits.push((Hit::Action(*a), Rect::new(x, actions_y, bw, actions_h)));
+        x += bw + 8.0;
     }
 
     Panel {
+        title,
+        modes,
         mic,
+        waves,
         status,
-        wave,
         text,
-        modes: actions.is_empty().then_some(row),
         hits,
     }
 }
@@ -227,15 +237,14 @@ pub const SETTINGS_ROWS: [Hit; 9] = [
 
 pub fn settings_page(w: f32, h: f32, recent: usize) -> SettingsPage {
     let mut hits = Vec::new();
-    buttons(w - PAD + 4.0, 12.0, &[Hit::Back], &mut hits);
-    let title = Rect::new(PAD, 12.0, w - 2.0 * PAD - BUTTON, BUTTON);
-    let mut y = 42.0;
+    let title = header(w, &[Hit::Back], &mut hits);
+    let mut y = title.y + title.h + 4.0;
     let row_h = 32.0;
     let mut rows = Vec::new();
     for row in SETTINGS_ROWS {
         let r = Rect::new(PAD, y, w - 2.0 * PAD, row_h);
         let control = match row {
-            Hit::Switch(_) => Rect::new(r.x + r.w - 36.0, y + 6.0, 36.0, 20.0),
+            Hit::Switch(_) => Rect::new(r.x + r.w - 40.0, y + 5.0, 40.0, 22.0),
             _ => Rect::new(r.x + r.w - 150.0, y + 3.0, 150.0, 26.0),
         };
         rows.push((row, r));
@@ -267,13 +276,13 @@ pub struct Pill {
 }
 
 pub fn pill() -> Pill {
-    let d = PILL_H - 12.0;
-    let mic = Rect::new(6.0, 6.0, d, d);
-    let expand = Rect::new(PILL_W - 8.0 - 26.0, (PILL_H - 26.0) / 2.0, 26.0, 26.0);
-    let x = mic.x + d + 10.0;
+    let d = PILL_H - 16.0;
+    let mic = Rect::new(8.0, 8.0, d, d);
+    let expand = Rect::new(PILL_W - 12.0 - 32.0, (PILL_H - 32.0) / 2.0, 32.0, 32.0);
+    let x = mic.x + d + 12.0;
     Pill {
         mic,
-        status: Rect::new(x, 0.0, expand.x - x - 4.0, PILL_H),
+        status: Rect::new(x, 0.0, expand.x - x - 6.0, PILL_H),
         hits: vec![(Hit::Mic, mic), (Hit::Expand, expand)],
     }
 }
@@ -343,7 +352,7 @@ mod tests {
             ] {
                 let p = panel(w, h, &acts);
                 let mut r: Vec<Rect> = p.hits.iter().map(|h| h.1).collect();
-                r.extend([p.status, p.text]);
+                r.extend([p.title, p.waves[0], p.waves[1], p.status, p.text]);
                 check(&r, w, h);
             }
         }

@@ -4,17 +4,17 @@ use crate::{hotkey::Hotkey, mode::Mode};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
-pub const MIN_W: f32 = 280.0;
-pub const MIN_H: f32 = 122.0;
-pub const MAX_W: f32 = 560.0;
-pub const MAX_H: f32 = 320.0;
-pub const DEFAULT_W: f32 = 320.0;
-pub const DEFAULT_H: f32 = 132.0;
-pub const PILL_W: f32 = 172.0;
-pub const PILL_H: f32 = 52.0;
+pub const MIN_W: f32 = 300.0;
+pub const MIN_H: f32 = 340.0;
+pub const MAX_W: f32 = 680.0;
+pub const MAX_H: f32 = 760.0;
+pub const DEFAULT_W: f32 = 360.0;
+pub const DEFAULT_H: f32 = 420.0;
+pub const PILL_W: f32 = 268.0;
+pub const PILL_H: f32 = 64.0;
 /// The settings need more room than the widget; it grows while they are open.
-pub const SETTINGS_W: f32 = 320.0;
-pub const SETTINGS_H: f32 = 448.0;
+pub const SETTINGS_W: f32 = 360.0;
+pub const SETTINGS_H: f32 = 456.0;
 pub const MIN_OPACITY: f32 = 0.6;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,7 +56,7 @@ impl Default for Settings {
             compact: false,
             position: None,
             size: (DEFAULT_W, DEFAULT_H),
-            opacity: 1.0,
+            opacity: 0.96,
             start_key: Hotkey::DEFAULT.to_string(),
             stop_key: Hotkey::DEFAULT_STOP.to_string(),
             microphone: None,

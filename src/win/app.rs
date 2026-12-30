@@ -102,7 +102,6 @@ struct App {
     /// Where to return to when the settings close.
     home: Option<(i32, i32)>,
     hover: Option<Hit>,
-    inside: bool,
     /// The offered update was put off until the next start.
     later: bool,
     drag: Drag,
@@ -264,7 +263,6 @@ impl App {
             page: Page::Main,
             home: None,
             hover: None,
-            inside: false,
             later: false,
             drag: Drag::None,
             notice: None,
@@ -445,7 +443,6 @@ impl App {
             },
             pinned: self.settings.always_on_top,
             hover: self.hover,
-            inside: self.inside,
             pressed: matches!(self.drag, Drag::Press(_)),
             reduced_motion: self.reduced,
             // The user asked Windows for less transparency.
@@ -753,8 +750,7 @@ impl App {
             }
             Drag::Press(_) | Drag::None => {
                 let hover = layout::hit(&self.hits(), x, y);
-                if hover != self.hover || !self.inside {
-                    self.inside = true;
+                if hover != self.hover {
                     self.hover = hover;
                     self.refresh();
                 }
@@ -1195,7 +1191,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         // This constant lives in the common controls bindings.
         0x02A3 => with(|a| {
             a.hover = None;
-            a.inside = false;
             a.refresh();
         }),
         WM_SETCURSOR => {

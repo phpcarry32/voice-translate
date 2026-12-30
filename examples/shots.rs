@@ -58,10 +58,9 @@ mod win {
             levels: &[],
             pinned: true,
             hover: None,
-            inside: false,
             pressed: false,
             reduced_motion: false,
-            opacity: 1.0,
+            opacity: 0.96,
             notice: None,
             start_key: "Ctrl+Alt+Space",
             stop_key: "Space",
@@ -195,7 +194,7 @@ mod win {
 
         sheet.save(
             "states",
-            3,
+            5,
             &[
                 panel(view(Phase::Ready, 0.0)),
                 panel(view(Phase::Starting, 0.6)),
@@ -206,7 +205,6 @@ mod win {
                 panel(view(Phase::Attention, 1.0)),
                 panel(view(Phase::Error(Problem::ChromeMissing), 1.0)),
                 panel(View {
-                    inside: true,
                     hover: Some(Hit::Settings),
                     ..view(Phase::Ready, 0.0)
                 }),
