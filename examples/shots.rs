@@ -8,11 +8,6 @@ fn main() -> windows::core::Result<()> {
     win::run()
 }
 
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("Windows only");
-}
-
 #[cfg(windows)]
 mod win {
     use std::path::{Path, PathBuf};

@@ -12,11 +12,6 @@ fn main() {
     win::run();
 }
 
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("Windows only");
-}
-
 #[cfg(windows)]
 mod win {
     use std::{
@@ -473,7 +468,7 @@ mod win {
             let text = text_of(edit);
             println!("  Notepad: {text}");
             t.check("en-bn: Bangla text in Notepad", ok && bangla(&text) > 15);
-            t.check("en-bn: inserted once", text.matches("চা").count() == 1);
+            t.check("en-bn: inserted once", text.matches("সকাল").count() == 1);
         }
         memory("voice-translate");
         memory("chrome");

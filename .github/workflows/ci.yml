@@ -23,6 +23,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Engine against a stand-in page
+        run: cargo test --locked --test engine -- --ignored --test-threads 1
       - run: cargo build --locked --release --bin voice-translate --examples
       - name: Package
         shell: pwsh
@@ -39,6 +41,13 @@ jobs:
           if-no-files-found: error
       - name: Render every state
         run: target/release/examples/shots.exe pictures
+      - name: Turn on transparency effects
+        shell: pwsh
+        run: |
+          $key = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize'
+          "before: $((Get-ItemProperty $key).EnableTransparency)"
+          Set-ItemProperty $key EnableTransparency 1 -Type DWord
+          Get-CimInstance Win32_VideoController | Format-Table Name, DriverVersion
       - name: Use the real window
         run: target/release/examples/e2e.exe target/release/voice-translate.exe pictures
       - uses: actions/upload-artifact@v4

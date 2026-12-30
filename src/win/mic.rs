@@ -46,6 +46,6 @@ impl Meter {
     pub fn level(&self) -> f32 {
         let peak = unsafe { self.0.GetPeakValue() }.unwrap_or(0.0);
         let db = 20.0 * peak.max(1e-6).log10();
-        ((db + 50.0) / 45.0).clamp(0.0, 1.0)
+        ((db + 48.0) / 48.0).clamp(0.0, 1.0).powf(1.6)
     }
 }

@@ -34,6 +34,9 @@ pub enum Command {
     Quit,
 }
 
+type Report = Box<dyn Fn(u64, EngineEvent) + Send>;
+type Find = Box<dyn Fn() -> Option<PathBuf> + Send>;
+
 pub struct Engine {
     commands: Sender<Command>,
     thread: Option<JoinHandle<()>>,
@@ -42,12 +45,33 @@ pub struct Engine {
 impl Engine {
     /// `report` is called on the engine thread.
     pub fn spawn(profile: PathBuf, report: impl Fn(u64, EngineEvent) + Send + 'static) -> Self {
+        Self::start(Box::new(chrome::find), vec![], profile, Box::new(report))
+    }
+
+    /// For tests: uses the given Chrome, with additional arguments.
+    pub fn spawn_with(
+        exe: Option<PathBuf>,
+        extra: Vec<String>,
+        profile: PathBuf,
+        report: impl Fn(u64, EngineEvent) + Send + 'static,
+    ) -> Self {
+        Self::start(
+            Box::new(move || exe.clone()),
+            extra,
+            profile,
+            Box::new(report),
+        )
+    }
+
+    fn start(find: Find, extra: Vec<String>, profile: PathBuf, report: Report) -> Self {
         let (commands, rx) = channel();
         let thread = thread::spawn(move || {
             Worker {
                 profile,
                 rx,
-                report: Box::new(report),
+                report,
+                find,
+                extra,
                 session: 0,
                 browser: None,
                 quit: false,
@@ -98,7 +122,10 @@ struct Browser {
 struct Worker {
     profile: PathBuf,
     rx: Receiver<Command>,
-    report: Box<dyn Fn(u64, EngineEvent) + Send>,
+    report: Report,
+    /// Looked up every time, because Chrome may be installed in between.
+    find: Find,
+    extra: Vec<String>,
     session: u64,
     browser: Option<Browser>,
     quit: bool,
@@ -268,11 +295,12 @@ impl Worker {
             }
         }
         if self.browser.is_none() {
-            let exe = chrome::find().ok_or(End::Problem(Problem::ChromeMissing))?;
+            let exe = (self.find)().ok_or(End::Problem(Problem::ChromeMissing))?;
             let failed = |_| End::Problem(Problem::ChromeFailed);
             std::fs::create_dir_all(&self.profile).map_err(failed)?;
-            let launched = chrome::launch(&exe, &chrome::arguments(&self.profile, "about:blank"))
-                .map_err(failed)?;
+            let mut args = self.extra.clone();
+            args.extend(chrome::arguments(&self.profile, "about:blank"));
+            let launched = chrome::launch(&exe, &args).map_err(failed)?;
             let mut b = Browser {
                 client: Client::new(launched.to_chrome, launched.from_chrome),
                 process: launched.process,

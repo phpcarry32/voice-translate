@@ -35,6 +35,13 @@ jobs:
           python -m piper -m en_US-lessac-medium -f wav/en.wav -- "Good morning. How are you today? I would like to drink a cup of tea."
           [IO.File]::WriteAllText("$pwd/bn.txt", "আপনি কেমন আছেন? আমি এক কাপ চা খেতে চাই।")
           python -m piper -m bn_BD-google-medium -f wav/bn.wav -i bn.txt
+      - name: Turn on transparency effects
+        shell: pwsh
+        run: |
+          $key = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize'
+          "before: $((Get-ItemProperty $key).EnableTransparency)"
+          Set-ItemProperty $key EnableTransparency 1 -Type DWord
+          Get-CimInstance Win32_VideoController | Format-Table Name, DriverVersion
       - run: target/release/examples/e2e.exe target/release/voice-translate.exe pictures wav
         env:
           PYTHONIOENCODING: utf-8

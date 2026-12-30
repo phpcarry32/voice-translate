@@ -1,4 +1,7 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
+#![windows_subsystem = "windows"]
+
+#[cfg(not(windows))]
+compile_error!("Voice Translate is a Windows program");
 
 #[cfg(windows)]
 fn main() {
@@ -35,9 +38,4 @@ fn main() {
         unsafe { MessageBoxW(None, &text, w!("Voice Translate"), MB_ICONERROR) };
         std::process::exit(1);
     }
-}
-
-#[cfg(not(windows))]
-fn main() {
-    eprintln!("Voice Translate runs on Windows 10 and 11.");
 }

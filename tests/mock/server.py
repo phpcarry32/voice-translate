@@ -1,0 +1,80 @@
+"""A stand-in for Google Translate, for the engine tests.
+
+Usage: server.py <scenario> <folder>. Serves HTTPS on a free port and writes the
+port number to <folder>/port.
+"""
+import http.server, os, ssl, subprocess, sys
+
+scenario, folder = sys.argv[1], sys.argv[2]
+
+PAGE = """<!doctype html><title>Mock</title>
+<textarea aria-label="Source text"></textarea>
+<button aria-label="Translate by voice" disabled style="display:none">x</button>
+<button id=mic aria-label="Translate by voice">mic</button>
+<div role=region aria-labelledby=h><h2 id=h>Translation results</h2>
+<div id=busy hidden>Translating...</div><div id=out></div></div>
+<script>
+const scenario = '%s', $ = q => document.querySelector(q), src = $('textarea');
+const show = t => $('#out').innerHTML = `<span lang=bn>${t}</span>`;
+const later = (ms, f) => setTimeout(f, ms);
+const off = () => mic.setAttribute('aria-label', 'Translate by voice');
+mic.onclick = e => {
+  if (!e.isTrusted || scenario == 'blocked') return;
+  if (mic.ariaLabel.startsWith('Stop')) {
+    off();
+    // The last word arrives after stopping, its translation later still.
+    if (scenario == 'speech') {
+      later(300, () => src.value = 'good morning tea');
+      later(1500, () => show('সকাল চা...'));
+      later(1900, () => show('শুভ সকাল চা'));
+    }
+    return;
+  }
+  mic.setAttribute('aria-label', 'Stop translation by voice');
+  if (scenario == 'silence') return;
+  later(300, () => src.value = 'good');
+  later(500, () => { src.value = 'good morning'; show('শুভ সকাল'); });
+  if (scenario == 'selfstop') later(1500, off);
+};
+</script>""" % scenario
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        host = self.headers["Host"]
+        if scenario == "consent" and "answered" not in (self.headers.get("Cookie") or ""):
+            if host.startswith("translate."):
+                self.send_response(302)
+                self.send_header("Location", "https://consent.google.com/m")
+                self.end_headers()
+                return
+            # Stands for the user answering the question after a while.
+            body = """<h1>Before you continue</h1><script>setTimeout(() => {
+                document.cookie = 'answered=1; domain=google.com; secure';
+                location = 'https://translate.google.com/?hl=en' }, 1500)</script>"""
+        else:
+            body = PAGE
+        data = body.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+cert, key = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")
+subprocess.run(
+    ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+     "-subj", "/CN=mock", "-keyout", key, "-out", cert],
+    check=True, stderr=subprocess.DEVNULL)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain(cert, key)
+server.socket = tls.wrap_socket(server.socket, server_side=True)
+with open(os.path.join(folder, "port.tmp"), "w") as f:
+    f.write(str(server.server_address[1]))
+os.rename(os.path.join(folder, "port.tmp"), os.path.join(folder, "port"))
+server.serve_forever()
