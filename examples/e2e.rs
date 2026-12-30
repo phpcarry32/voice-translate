@@ -243,12 +243,13 @@ mod win {
         String::from_utf8_lossy(&o.stdout).trim().to_owned()
     }
 
-    /// Notepad takes a moment to work through typed letters.
-    fn settled_text(edit: HWND) -> String {
-        let mut last = text_of(edit);
+    /// The text of a window, once it stopped changing: programs take a moment
+    /// to work through typed letters.
+    fn settled_text(h: HWND) -> String {
+        let mut last = text_of(h);
         loop {
             ms(400);
-            let now = text_of(edit);
+            let now = text_of(h);
             if now == last {
                 return now;
             }
@@ -588,7 +589,7 @@ mod win {
             t.shot("translating");
             let ok = t.wait_light(Light::Mint, 20);
             t.shot("added");
-            let text = text_of(edit);
+            let text = settled_text(edit);
             println!("  Notepad: {text}");
             t.check("en-bn: Bangla text in Notepad", ok && bangla(&text) > 15);
             t.check("en-bn: inserted once", text.matches("সকাল").count() == 1);
@@ -606,7 +607,7 @@ mod win {
             t.click(Hit::Mic);
             let ok = t.wait_light(Light::Mint, 20);
             ms(300);
-            let text = text_of(form.window);
+            let text = settled_text(form.window);
             println!("  form: {text}");
             t.check(
                 "bn-en: English text in the form",
@@ -619,12 +620,12 @@ mod win {
         // Bangla as spoken.
         t.click(Hit::Mode(Mode::BnBn));
         ms(300);
-        let before = text_of(form.window);
+        let before = settled_text(form.window);
         if record(t, "bn-bn", &wavs.join("bn.wav"), form.window) {
             t.click(Hit::Mic);
             let ok = t.wait_light(Light::Mint, 20);
             ms(300);
-            let text = text_of(form.window);
+            let text = settled_text(form.window);
             println!("  form: {text}");
             t.check(
                 "bn-bn: recognised Bangla in the form",
@@ -634,7 +635,7 @@ mod win {
         ms(2500);
 
         // The user moves to another window: nothing may be typed anywhere.
-        let (a, b) = (text_of(edit), text_of(form.window));
+        let (a, b) = (settled_text(edit), settled_text(form.window));
         if record(t, "moved", &wavs.join("bn.wav"), form.window) {
             set_foreground(pad.window);
             t.click(Hit::Mic);
@@ -643,7 +644,7 @@ mod win {
             t.check("moved: the text is kept, not typed", ok);
             t.check(
                 "moved: both windows are unchanged",
-                (text_of(edit), text_of(form.window)) == (a.clone(), b.clone()),
+                (settled_text(edit), settled_text(form.window)) == (a.clone(), b.clone()),
             );
             // The microphone button now copies.
             t.click(Hit::Mic);
@@ -659,7 +660,10 @@ mod win {
             key(VK_ESCAPE, true);
             let ok = t.wait_light(Light::Mint, 5);
             ms(4000);
-            t.check("escape: cancels without typing", ok && text_of(edit) == a);
+            t.check(
+                "escape: cancels without typing",
+                ok && settled_text(edit) == a,
+            );
         }
 
         // Keyboard only: F9 starts, F8 finishes, twice in a row.
@@ -668,7 +672,7 @@ mod win {
             key(k, true);
         };
         for round in 1..=3 {
-            let before = text_of(edit);
+            let before = settled_text(edit);
             tap(VK_F8);
             tap(VK_F9);
             let ok = t.wait_light(Light::Red, 30);
@@ -696,7 +700,7 @@ mod win {
         }
 
         // Silence.
-        let before = text_of(edit);
+        let before = settled_text(edit);
         tap(VK_F9);
         let ok = t.wait_light(Light::Red, 30);
         t.check("silence: listens", ok);
@@ -704,7 +708,7 @@ mod win {
         tap(VK_F8);
         ms(8000);
         t.shot("no-speech");
-        t.check("silence: types nothing", text_of(edit) == before);
+        t.check("silence: types nothing", settled_text(edit) == before);
         let _ = form.process.kill();
     }
 }
