@@ -326,6 +326,7 @@ impl Worker {
     fn wait_ready(&mut self, mode: Mode) -> Result<Snapshot, End> {
         let mut deadline = Instant::now() + LOAD_TIMEOUT;
         let mut asking = false;
+        let mut retries = 2;
         loop {
             let snap = match self.browser()?.snapshot(mode) {
                 Ok(s) => Some(s),
@@ -341,7 +342,20 @@ impl Worker {
                     }
                     return Ok(snap.expect("just matched"));
                 }
-                Some(Kind::Offline) => return Err(End::Problem(Problem::Offline)),
+                Some(Kind::Offline) => {
+                    // The first request after Chrome starts can fail for no
+                    // lasting reason, so one bad load proves nothing.
+                    if retries == 0 {
+                        return Err(End::Problem(Problem::Offline));
+                    }
+                    retries -= 1;
+                    for _ in 0..6 {
+                        if self.tick()? {
+                            return Err(End::Cancelled);
+                        }
+                    }
+                    self.browser()?.navigate(mode)?;
+                }
                 Some(Kind::NeedsUser) => {
                     if !asking {
                         asking = true;

@@ -344,6 +344,7 @@ mod win {
         let left = app.try_wait().unwrap();
         t.check("quits cleanly", left.is_some_and(|s| s.success()));
         let _ = app.kill();
+        update(&mut t, &exe);
         let _ = pad.process.kill();
         println!("{} failures", t.failures);
         std::process::exit(i32::from(t.failures > 0));
@@ -422,6 +423,52 @@ mod win {
         let (x, y) = t.at(x, y);
         click(x, y);
         t.check("clicks never took the focus", foreground() == pad.window);
+    }
+
+    /// Installs "updates" into a copy of the program.
+    fn update(t: &mut Test, exe: &Path) {
+        use voice_translate::win::{sys, updater};
+        println!("  release check: {:?}", updater::check());
+
+        let was = sys::autostart();
+        let on = sys::set_autostart(true) && sys::autostart();
+        let off = sys::set_autostart(false) && !sys::autostart();
+        t.check("start with Windows can be switched", !was && on && off);
+
+        let dir = t.out.join("installed");
+        std::fs::create_dir_all(&dir).unwrap();
+        let copy = dir.join("voice-translate.exe");
+        let good = std::fs::read(exe).unwrap();
+        std::fs::write(&copy, b"old version").unwrap();
+        let sum = |data: &[u8]| {
+            let file = dir.join("data");
+            std::fs::write(&file, data).unwrap();
+            powershell(&format!("(Get-FileHash '{}').Hash", file.display()))
+        };
+        let same = || std::fs::read(&copy).unwrap() == b"old version";
+
+        let r = updater::replace(&copy, &good, &sum(b"something else"));
+        println!("  wrong checksum: {r:?}");
+        t.check("update: wrong checksum is refused", r.is_err() && same());
+        let r = updater::replace(&copy, b"not a program", &sum(b"not a program"));
+        println!("  broken program: {r:?}");
+        t.check("update: a broken program is refused", r.is_err() && same());
+
+        let r = updater::replace(&copy, &good, &sum(&good));
+        println!("  good program: {r:?}");
+        let h = until("the updated widget", 15, || {
+            unsafe { FindWindowW(CLASS, PCWSTR::null()) }.ok()
+        });
+        ms(1500);
+        t.check(
+            "update: the new version replaces the old one and starts",
+            r.is_ok()
+                && std::fs::read(&copy).unwrap() == good
+                && !dir.join("voice-translate.old.exe").exists()
+                && !dir.join("voice-translate.new.exe").exists(),
+        );
+        unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).unwrap() };
+        ms(1500);
     }
 
     /// Records one sentence. Returns false when listening never began.

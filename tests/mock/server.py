@@ -73,7 +73,8 @@ subprocess.run(
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 tls.load_cert_chain(cert, key)
-server.socket = tls.wrap_socket(server.socket, server_side=True)
+server.socket = tls.wrap_socket(
+    server.socket, server_side=True, do_handshake_on_connect=False)
 with open(os.path.join(folder, "port.tmp"), "w") as f:
     f.write(str(server.server_address[1]))
 os.rename(os.path.join(folder, "port.tmp"), os.path.join(folder, "port"))
