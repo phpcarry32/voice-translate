@@ -1,0 +1,56 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag and Cargo.toml agree
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but Cargo.toml says $version" }
+      - run: cargo test --locked
+      - run: cargo build --locked --release --bin voice-translate
+      - name: Package
+        shell: pwsh
+        run: |
+          mkdir dist
+          copy target/release/voice-translate.exe dist
+          $hash = (Get-FileHash dist/voice-translate.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  voice-translate.exe" | Set-Content dist/voice-translate.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum --check <(tr -d '\r' < voice-translate.exe.sha256)
+          case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          # Created as a draft first, so nobody sees a release without its files.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft $pre \
+            --title "Voice Translate $TAG" --generate-notes \
+            voice-translate.exe voice-translate.exe.sha256
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false

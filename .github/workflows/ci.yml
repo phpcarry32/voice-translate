@@ -1,0 +1,50 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Engine against a stand-in page
+        run: cargo test --locked --test engine -- --ignored --test-threads 1
+      - run: cargo build --locked --release --bin voice-translate --examples
+      - name: Package
+        shell: pwsh
+        run: |
+          mkdir dist
+          copy target/release/voice-translate.exe dist
+          $hash = (Get-FileHash dist/voice-translate.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  voice-translate.exe" | Set-Content dist/voice-translate.exe.sha256
+          "{0:n0} bytes" -f (Get-Item dist/voice-translate.exe).Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-translate
+          path: dist
+          if-no-files-found: error
+      - name: Render every state
+        run: target/release/examples/shots.exe pictures
+      - name: Use the real window
+        run: target/release/examples/e2e.exe target/release/voice-translate.exe pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures/*.png
