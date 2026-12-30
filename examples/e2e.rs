@@ -243,6 +243,19 @@ mod win {
         String::from_utf8_lossy(&o.stdout).trim().to_owned()
     }
 
+    /// Notepad takes a moment to work through typed letters.
+    fn settled_text(edit: HWND) -> String {
+        let mut last = text_of(edit);
+        loop {
+            ms(400);
+            let now = text_of(edit);
+            if now == last {
+                return now;
+            }
+            last = now;
+        }
+    }
+
     fn play(wav: &Path) {
         powershell(&format!(
             "(New-Object Media.SoundPlayer '{}').PlaySync()",
@@ -669,12 +682,15 @@ mod win {
                 "  typed {:.1} s after finishing",
                 end.elapsed().as_secs_f32()
             );
-            let text = text_of(edit);
+            let text = settled_text(edit);
             let new = text.strip_prefix(before.as_str()).unwrap_or_default();
             println!("  Notepad: {new}");
             t.check(
                 &format!("keyboard {round}: the first and the last words are typed"),
-                ok && new.contains("সকাল") && new.contains("চা ") && new.ends_with(' '),
+                ok && new.contains("সকাল")
+                    && new.matches("সকাল").count() == 1
+                    && new.contains("চা ")
+                    && new.ends_with(' '),
             );
             ms(2500);
         }
