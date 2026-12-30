@@ -667,15 +667,30 @@ mod win {
             key(k, false);
             key(k, true);
         };
-        for round in 1..=3 {
+        let stamp = |what: &str| {
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis()
+                % 1_000_000;
+            println!("  T {t} {what}");
+        };
+        let _ = std::fs::remove_file("C:/vt-trace.txt");
+        for round in 1..=8 {
+            if round == 5 {
+                std::fs::write("C:/vt-nodrain", "").unwrap();
+            }
             let before = text_of(edit);
             tap(VK_F8);
             tap(VK_F9);
             let ok = t.wait_light(Light::Red, 30);
             t.check(&format!("keyboard {round}: starts"), ok);
+            stamp("play");
             play(&wavs.join("en.wav"));
+            stamp("played");
             ms(200);
             tap(VK_F8);
+            stamp("finish");
             let end = Instant::now();
             let ok = t.wait_light(Light::Mint, 20);
             println!(
@@ -695,6 +710,14 @@ mod win {
             ms(2500);
         }
 
+        let mut last = String::new();
+        for l in std::fs::read_to_string("C:/vt-trace.txt").unwrap().lines() {
+            let (_, rest) = l.split_once(' ').unwrap();
+            if rest != last {
+                println!("  T {l}");
+                last = rest.to_owned();
+            }
+        }
         // Silence.
         let before = text_of(edit);
         tap(VK_F9);

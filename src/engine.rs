@@ -262,7 +262,8 @@ impl Worker {
         // Recognition runs behind the voice, and the page drops words that
         // come after it was switched off. So let it catch up first.
         let finished = Instant::now();
-        while snap.mic == Mic::On && !caught_up(&settler, snap.pending, finished) {
+        let nodrain = std::path::Path::new("C:/vt-nodrain").exists();
+        while snap.mic == Mic::On && !nodrain && !caught_up(&settler, snap.pending, finished) {
             self.tick()?;
             snap = self.observe(mode, &mut settler, &mut shown)?;
         }
@@ -303,6 +304,13 @@ impl Worker {
         shown: &mut (String, String),
     ) -> Result<Snapshot, End> {
         let snap = self.browser()?.snapshot(mode)?;
+        {
+            use std::io::Write;
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() % 1_000_000;
+            if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open("C:/vt-trace.txt") {
+                let _ = writeln!(f, "{t} {:?} pend={} busy={} [{}] [{}]", snap.mic, snap.pending, snap.busy, snap.source, snap.translation);
+            }
+        }
         settler.feed(&snap.source, &snap.translation, snap.busy, Instant::now());
         if (&snap.source, &snap.translation) != (&shown.0, &shown.1) {
             *shown = (snap.source.clone(), snap.translation.clone());
