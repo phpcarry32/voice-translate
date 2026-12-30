@@ -34,6 +34,8 @@ const SNAPSHOT: &str = r#"(() => {
   });
   const out = region && all('[lang="LANG"]', region).find(e => !e.closest('button'));
   const text = region ? region.innerText : '';
+  const said = input && window.__voiceTranslateClean ? window.__voiceTranslateClean(input.value) : '';
+  const about = said ? window.__voiceTranslateRequests.filter(r => r.text.includes(said)) : [];
   const box = mic && mic.getBoundingClientRect();
   return JSON.stringify({
     host: location.hostname,
@@ -47,6 +49,7 @@ const SNAPSHOT: &str = r#"(() => {
     translation: out ? out.innerText : '',
     busy: /^\s*Translating\b/m.test(text),
     failed: /^\s*Translation error\s*$/m.test(text),
+    answered: about.length > 0 && about.every(r => r.done),
     pending: !!window.__voiceTranslatePending,
     mic_error: !!window.__voiceTranslateMicError,
     mic: !mic ? 'missing' : mic.disabled ? 'disabled' : /^stop/i.test(label(mic)) ? 'on' : 'off',
@@ -55,11 +58,30 @@ const SNAPSHOT: &str = r#"(() => {
   });
 })()"#;
 
-/// Follows Chrome's speech recognition, to know whether words are still being
-/// worked out. The page always listens to the Windows default microphone; when
+/// Follows what the page itself does: whether speech recognition is still
+/// working on words, and which texts its translation requests were about. A slow
+/// answer to half a sentence must not be taken for the whole. The page always listens to the Windows default microphone; when
 /// the user chose another one, its audio track is handed to the recognition at
 /// the moment the page starts it. `NAME` is replaced by a JSON string or null.
 const PREPARE: &str = r#"((name) => {
+  if (!window.__voiceTranslateRequests) {
+    const requests = window.__voiceTranslateRequests = [];
+    const clean = window.__voiceTranslateClean = s => s
+      .replace(/\\+u([0-9a-f]{4})/gi, (_, c) => String.fromCharCode(parseInt(c, 16)))
+      .toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (body) {
+      if (typeof body === 'string') {
+        let text = body.replace(/\+/g, ' ');
+        try { text = decodeURIComponent(text); } catch {}
+        const request = { text: clean(text), done: false };
+        requests.push(request);
+        if (requests.length > 30) requests.shift();
+        this.addEventListener('loadend', () => { request.done = true; }, { once: true });
+      }
+      return send.apply(this, arguments);
+    };
+  }
   const p = window.webkitSpeechRecognition && webkitSpeechRecognition.prototype;
   if (!p) return 'missing';
   window.__voiceTranslateMic = name;
@@ -121,6 +143,8 @@ pub struct Snapshot {
     pub translation: String,
     pub busy: bool,
     pub failed: bool,
+    /// Google has answered the translation request for all of `source`.
+    pub answered: bool,
     /// Chrome is still working out the last words.
     pub pending: bool,
     /// The chosen microphone could not be opened.
@@ -181,6 +205,7 @@ mod tests {
             translation: String::new(),
             busy: false,
             failed: false,
+            answered: false,
             pending: false,
             mic_error: false,
             mic: Mic::Missing,

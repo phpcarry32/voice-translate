@@ -671,7 +671,7 @@ mod win {
             key(k, false);
             key(k, true);
         };
-        for round in 1..=3 {
+        for round in 1..=6 {
             let before = settled_text(edit);
             tap(VK_F8);
             tap(VK_F9);

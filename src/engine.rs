@@ -5,7 +5,7 @@ use crate::{
     chrome,
     mode::Mode,
     page::{self, Kind, Mic, Snapshot},
-    settle::Settler,
+    settle::{Page, Settler},
     state::{EngineEvent, Problem},
 };
 use serde_json::json;
@@ -303,7 +303,15 @@ impl Worker {
         shown: &mut (String, String),
     ) -> Result<Snapshot, End> {
         let snap = self.browser()?.snapshot(mode)?;
-        settler.feed(&snap.source, &snap.translation, snap.busy, Instant::now());
+        settler.feed(
+            &snap.source,
+            &snap.translation,
+            Page {
+                busy: snap.busy,
+                answered: snap.answered,
+            },
+            Instant::now(),
+        );
         if (&snap.source, &snap.translation) != (&shown.0, &shown.1) {
             *shown = (snap.source.clone(), snap.translation.clone());
             self.emit(EngineEvent::Live {

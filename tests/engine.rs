@@ -145,6 +145,18 @@ fn the_last_words_are_waited_for() {
 
 #[test]
 #[ignore = "needs Chrome"]
+fn a_late_answer_to_half_the_sentence_is_not_typed() {
+    let r = start("lateanswer", true);
+    r.go(1);
+    r.listen();
+    std::thread::sleep(Duration::from_millis(1100));
+    r.engine.send(engine::Command::Stop);
+    assert_eq!(r.step(), E::Translating);
+    assert!(matches!(r.step(), E::Final { text, .. } if text == "শুভ সকাল চা"));
+}
+
+#[test]
+#[ignore = "needs Chrome"]
 fn finishes_when_google_stops_listening() {
     let r = start("selfstop", true);
     r.go(1);

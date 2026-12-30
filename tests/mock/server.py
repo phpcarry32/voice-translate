@@ -3,7 +3,7 @@
 Usage: server.py <scenario> <folder>. Serves HTTPS on a free port and writes the
 port number to <folder>/port.
 """
-import http.server, os, ssl, subprocess, sys
+import http.server, os, ssl, subprocess, sys, time
 
 scenario, folder = sys.argv[1], sys.argv[2]
 
@@ -18,6 +18,12 @@ const scenario = '%s', $ = q => document.querySelector(q), src = $('textarea');
 const show = t => $('#out').innerHTML = `<span lang=bn>${t}</span>`;
 const later = (ms, f) => setTimeout(f, ms);
 let stopped = false;
+const ask = (text, ms, answer) => {
+  const x = new XMLHttpRequest();
+  x.onload = () => show(answer);
+  x.open('POST', '/answer?' + ms);
+  x.send('f.req=' + encodeURIComponent(JSON.stringify([[JSON.stringify([text, 'en', 'bn'])]])));
+};
 const off = () => mic.setAttribute('aria-label', 'Translate by voice');
 mic.onclick = e => {
   if (!e.isTrusted || scenario == 'blocked') return;
@@ -40,12 +46,26 @@ mic.onclick = e => {
   if (scenario == 'behind') later(1100, () => {
     if (!stopped) { src.value = 'good morning tea'; show('শুভ সকাল চা'); }
   });
+  // The answer to the first half comes after the last word, the full one later.
+  if (scenario == 'lateanswer') {
+    later(700, () => ask('good morning', 500, 'শুভ সকাল (অর্ধেক)'));
+    later(1000, () => src.value = 'good morning tea');
+    later(1100, () => ask('good morning tea', 2300, 'শুভ সকাল চা'));
+    return;
+  }
   if (scenario == 'selfstop') later(1500, off);
 };
 </script>""" % scenario
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        time.sleep(int(self.path.split("?")[1]) / 1000)
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         host = self.headers["Host"]
         if scenario == "consent" and "answered" not in (self.headers.get("Cookie") or ""):
