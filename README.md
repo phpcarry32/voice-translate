@@ -62,8 +62,8 @@ new keys. The start shortcut needs Ctrl, Alt or Win, or an F key such as
   then the Windows default is used.
 - If you switch to another window meanwhile, nothing is typed. The text stays in
   the widget with a **Copy text** button.
-- Drag the widget to move it and drag its edges to resize it. Move the mouse over
-  it to see the buttons: settings, always on top, compact view and hide.
+- Drag the widget to move it and drag its edges to resize it. The buttons at the top
+  open the settings, keep it on top, switch to the compact view and hide it.
 - The tray icon shows the state. Left click shows or hides the widget, right
   click opens the menu.
 - If Google shows a consent, sign-in or "are you a robot" page, its window comes

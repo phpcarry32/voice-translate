@@ -56,7 +56,7 @@ impl Default for Settings {
             compact: false,
             position: None,
             size: (DEFAULT_W, DEFAULT_H),
-            opacity: 0.96,
+            opacity: 1.0,
             start_key: Hotkey::DEFAULT.to_string(),
             stop_key: Hotkey::DEFAULT_STOP.to_string(),
             microphone: None,

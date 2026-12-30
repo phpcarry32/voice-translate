@@ -2,7 +2,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main, 'claude/**']
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -41,13 +41,6 @@ jobs:
           if-no-files-found: error
       - name: Render every state
         run: target/release/examples/shots.exe pictures
-      - name: Turn on transparency effects
-        shell: pwsh
-        run: |
-          $key = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Themes/Personalize'
-          "before: $((Get-ItemProperty $key).EnableTransparency)"
-          Set-ItemProperty $key EnableTransparency 1 -Type DWord
-          Get-CimInstance Win32_VideoController | Format-Table Name, DriverVersion
       - name: Use the real window
         run: target/release/examples/e2e.exe target/release/voice-translate.exe pictures
       - uses: actions/upload-artifact@v4
@@ -55,9 +48,3 @@ jobs:
         with:
           name: pictures
           path: pictures/*.png
-      - name: Preview in log (temporary)
-        if: always()
-        shell: pwsh
-        run: |
-          pip install -q pillow
-          python -c "import glob,io,base64,os;from PIL import Image`nfor f in glob.glob('pictures/*.png'):`n i=Image.open(f).convert('RGB');i.thumbnail((1500,1500));b=io.BytesIO();i.save(b,'JPEG',quality=70);print('IMG',os.path.basename(f)[:-4],base64.b64encode(b.getvalue()).decode())"
