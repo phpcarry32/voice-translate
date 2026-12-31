@@ -302,10 +302,12 @@ pub fn edge(x: f32, y: f32, w: f32, h: f32) -> (i32, i32) {
     };
     let near = (side(x, w, CORNER), side(y, h, CORNER));
     let on = (side(x, w, GRIP), side(y, h, GRIP));
-    match (near, on) {
-        // A corner: near both edges and on at least one of them.
-        ((nx, ny), (ox, oy)) if nx != 0 && ny != 0 && (ox != 0 || oy != 0) => (nx, ny),
-        _ => on,
+    // The panel is round there, so a corner reaches further inside.
+    let slope = x.min(w - x) + y.min(h - y) < CORNER + GRIP;
+    if near.0 != 0 && near.1 != 0 && slope {
+        near
+    } else {
+        on
     }
 }
 

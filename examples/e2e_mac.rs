@@ -362,6 +362,7 @@ mod mac {
             .args(["--no-first-run", "--no-default-browser-check"])
             .args(["--window-position=20,400", "--window-size=600,300"])
             .arg(format!("--app={address}"))
+            .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
         let pid = chrome.id() as i32;
@@ -450,7 +451,8 @@ mod mac {
             "dragging moves it",
             (m.x, m.y, m.w) == (r.x - 90, r.y - 70, w),
         );
-        drag((m.x + 2, m.y + 2), (m.x - 98, m.y - 48));
+        // The corner itself is round, and clicks go through where nothing is.
+        drag((m.x + 9, m.y + 9), (m.x - 91, m.y - 41));
         let b = t.window();
         println!("  {m:?} {b:?}");
         t.check(
@@ -458,7 +460,7 @@ mod mac {
             (b.x + b.w, b.y + b.h) == (m.x + m.w, m.y + m.h) && (b.w, b.h) == (w + 100, h + 50),
         );
         t.shot("resized");
-        drag((b.x + 2, b.y + 2), (b.x + 102, b.y + 52));
+        drag((b.x + 9, b.y + 9), (b.x + 109, b.y + 59));
         let r = t.window();
         t.check("it returns to the standard size", (r.w, r.h) == (w, h));
 
