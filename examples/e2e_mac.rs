@@ -525,8 +525,12 @@ mod mac {
         on_page(Hit::Microphone);
         ms(700);
         t.shot("microphones");
-        tap(125);
-        tap(125);
+        // The virtual audio cable when there is one, else any device.
+        let all = mic::list();
+        let cable = all.iter().position(|m| m.name.contains("BlackHole"));
+        for _ in 0..cable.unwrap_or(0) + 2 {
+            tap(125);
+        }
         tap(36);
         ms(500);
         println!("  settings: {}", std::fs::read_to_string(&file).unwrap());
