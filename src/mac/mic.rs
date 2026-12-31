@@ -146,9 +146,10 @@ fn present(chosen: Option<&Microphone>) -> bool {
 }
 
 /// Lets macOS ask the user, unless they have answered before. Chrome is
-/// started by us, so the answer counts for it too.
-pub fn ask() {
-    let done = RcBlock::new(|_: Bool| {});
+/// started by us, so the answer counts for it too. `then` runs on some thread
+/// once there is an answer.
+pub fn ask(then: fn()) {
+    let done = RcBlock::new(move |_: Bool| then());
     unsafe {
         if let Some(audio) = AVMediaTypeAudio {
             AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &done);
@@ -161,7 +162,7 @@ pub fn check(chosen: Option<&Microphone>) -> Option<Problem> {
     let status =
         unsafe { AVMediaTypeAudio.map(|a| AVCaptureDevice::authorizationStatusForMediaType(a)) };
     if status != Some(AVAuthorizationStatus::Authorized) {
-        ask();
+        ask(|| {});
         return Some(Problem::MicBlockedBySystem);
     }
     let missing = match chosen {

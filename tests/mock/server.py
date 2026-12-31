@@ -3,7 +3,7 @@
 Usage: server.py <scenario> <folder>. Serves HTTPS on a free port and writes the
 port number to <folder>/port.
 """
-import http.server, os, ssl, subprocess, sys, time
+import http.server, os, socketserver, ssl, subprocess, sys, time
 
 scenario, folder = sys.argv[1], sys.argv[2]
 
@@ -96,7 +96,15 @@ subprocess.run(
     ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
      "-subj", "/CN=mock", "-keyout", key, "-out", cert],
     check=True, stderr=subprocess.DEVNULL)
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        # Without the name lookup of HTTPServer, which takes long on a Mac.
+        socketserver.TCPServer.server_bind(self)
+
+
+server = Server(("127.0.0.1", 0), Handler)
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 tls.load_cert_chain(cert, key)
 server.socket = tls.wrap_socket(

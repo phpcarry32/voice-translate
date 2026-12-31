@@ -475,6 +475,11 @@ impl Browser {
                     json!({ "targetId": id, "flatten": true }),
                 )?;
                 c.session = r["sessionId"].as_str().map(str::to_owned);
+                if cfg!(target_os = "macos") {
+                    // A hidden page would neither draw nor listen.
+                    let on = json!({ "enabled": true });
+                    c.call("Emulation.setFocusEmulationEnabled", on)?;
+                }
                 return c.call("Page.enable", json!({})).map(|_| ());
             }
             thread::sleep(Duration::from_millis(100));

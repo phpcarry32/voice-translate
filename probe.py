@@ -15,7 +15,7 @@ def front():
     a=AppKit.NSWorkspace.sharedWorkspace().frontmostApplication(); return a and (a.processIdentifier(),str(a.localizedName()))
 def wins(pid): return [(w['kCGWindowLayer'],dict(w['kCGWindowBounds'])) for w in Quartz.CGWindowListCopyWindowInfo(1,0) if w['kCGWindowOwnerPID']==pid]
 subprocess.run(['open','-a','TextEdit','/etc/hosts']);time.sleep(4)
-def run(name,variant,extra=[],viaurl=False):
+def run(name,variant,extra=[],kw={}):
     r1,w1=os.pipe();r2,w2=os.pipe()
     def pre(): os.dup2(r1,13);os.dup2(w2,14);os.dup2(13,3);os.dup2(14,4)
     prof=tempfile.mkdtemp()
@@ -37,7 +37,7 @@ def run(name,variant,extra=[],viaurl=False):
     out=[]
     t0=time.time();fr=[]
     if '--no-startup-window' in extra:
-        call('Browser.getVersion'); t=call('Target.createTarget',url=url,background=True,newWindow=False)
+        call('Browser.getVersion'); t=call('Target.createTarget',url=url,**kw)
         out.append(('create',t))
     for _ in range(25): fr.append(front()[1]);time.sleep(.1)
     out.append(('front during start',sorted(set(fr)),'windows',wins(p.pid)))
@@ -65,7 +65,8 @@ def offfocus(a,c,s,t): c('Emulation.setFocusEmulationEnabled',s,enabled=True);of
 def life(a,c,s,t): hidefocus(a,c,s,t);print('  life',c('Page.setWebLifecycleState',s,state='active'))
 def tiny(a,c,s,t):
     w=c('Browser.getWindowForTarget',targetId=t);c('Browser.setWindowBounds',windowId=w['windowId'],bounds=dict(left=5000,top=5000,width=300,height=300));te()
-V=dict(plain=(nothing,[]),hide=(hide,[]),hidefocus=(hidefocus,[]),off=(off,[]),offfocus=(offfocus,[]),nostart=(nothing,['--no-startup-window']),nostarthide=(hide,['--no-startup-window']),occl=(hidefocus,['--disable-features=CalculateNativeWinOcclusion,MacWebContentsOcclusion']),offoccl=(off,['--disable-features=MacWebContentsOcclusion']),tiny=(tiny,[]))
-for k,(v,e) in V.items():
-    try: run(k,v,e)
+N=['--no-startup-window']
+V=dict(app=(hidefocus,[],{}),bg=(nothing,N,dict(newWindow=True,background=True)),bghide=(hidefocus,N,dict(newWindow=True,background=True)),hid=(hidefocus,N,dict(newWindow=True,background=True,windowState='minimized')),fg=(hidefocus,N,dict(newWindow=True)))
+for k,(v,e,w) in V.items():
+    try: run(k,v,e,w)
     except Exception as x: print(k,'EXC',repr(x),flush=True)

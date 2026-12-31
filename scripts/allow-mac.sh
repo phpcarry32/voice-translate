@@ -6,9 +6,9 @@ cd "$(dirname "$0")/.."
 csrutil status
 sw_vers
 id=io.github.phpcarry32.voice-translate
-hash=$(codesign -d --verbose=4 "dist/Voice Translate.app" 2>&1 | sed -n 's/^CDHash=//p')
 bin=$(mktemp)
-echo "cdhash H\"$hash\"" | csreq -r- -b "$bin"
+codesign -d -r- "dist/Voice Translate.app" 2>/dev/null |
+  sed -n 's/^#* *designated => //p' | tee /dev/stderr | csreq -r- -b "$bin"
 req=$(xxd -p "$bin" | tr -d '\n')
 user="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 system="/Library/Application Support/com.apple.TCC/TCC.db"
@@ -20,3 +20,5 @@ allow() {
 allow "$user" kTCCServiceMicrophone
 allow "$system" kTCCServiceAccessibility
 sudo sqlite3 "$system" "SELECT service, client, auth_value FROM access;"
+sudo killall tccd
+sleep 1

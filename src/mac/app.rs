@@ -368,15 +368,18 @@ pub fn run(options: Options) -> Result<(), String> {
             let _ = update::remove(&update::backup_path(&app));
         }
     }
-    // Both questions come from macOS itself.
+    // Both questions come from macOS itself, one after the other.
     if options.updated {
         sys::forget("Microphone");
     }
-    mic::ask();
-    if !input::may_type(false) {
-        sys::forget("Accessibility");
-        input::may_type(true);
-    }
+    mic::ask(|| {
+        later(|| {
+            if !input::may_type(false) {
+                sys::forget("Accessibility");
+                input::may_type(true);
+            }
+        })
+    });
     ns.run();
     Ok(())
 }
