@@ -106,19 +106,16 @@ impl Process for Chrome {
     /// Hiding the app also gives the focus back.
     fn park(&mut self) {
         let end = Instant::now() + Duration::from_secs(4);
-        // Chrome comes to the front once its first window is ready.
+        // The system refuses until Chrome has finished launching.
         while Instant::now() < end {
             if let Some(a) = app(self.pid) {
-                if a.isFinishedLaunching() && (a.isActive() || a.isHidden()) {
+                if a.isHidden() {
                     break;
                 }
+                a.hide();
             }
             std::thread::sleep(Duration::from_millis(30));
         }
-        if let Some(a) = app(self.pid) {
-            a.hide();
-        }
-        std::thread::sleep(Duration::from_millis(100));
         if front_pid() == Some(self.pid) {
             if let Some(p) = self.previous.and_then(app) {
                 p.activateWithOptions(NSApplicationActivationOptions::empty());

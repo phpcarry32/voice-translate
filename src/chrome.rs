@@ -35,7 +35,13 @@ pub fn arguments(profile: &Path, url: &str) -> Vec<String> {
         "--disable-background-timer-throttling".into(),
         // Do not stay in the notification area after the window closes.
         "--disable-background-mode".into(),
-        format!("--app={url}"),
+        // On a Mac a window made at the start would take the focus. The engine
+        // opens one in the background instead.
+        if cfg!(target_os = "macos") {
+            "--no-startup-window".into()
+        } else {
+            format!("--app={url}")
+        },
     ]
 }
 

@@ -463,6 +463,10 @@ impl Browser {
             "Browser.grantPermissions",
             json!({ "origin": page::ORIGIN, "permissions": ["audioCapture"] }),
         )?;
+        if cfg!(target_os = "macos") {
+            let window = json!({ "url": "about:blank", "newWindow": true, "background": true });
+            c.call_browser("Target.createTarget", window)?;
+        }
         for _ in 0..50 {
             let r = c.call_browser("Target.getTargets", json!({}))?;
             let target = r["targetInfos"]
