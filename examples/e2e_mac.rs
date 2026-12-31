@@ -207,6 +207,29 @@ mod mac {
             })
         }
 
+        /// The window once it stopped changing.
+        fn settled(&self) -> Window {
+            let mut last = self.window();
+            loop {
+                ms(500);
+                let now = self.window();
+                if now == last {
+                    return now;
+                }
+                last = now;
+            }
+        }
+
+        /// Checks something that may take the app a moment.
+        fn soon(&mut self, what: &str, ok: impl Fn(&Self) -> bool) {
+            let end = Instant::now() + Duration::from_secs(3);
+            while !ok(self) && Instant::now() < end {
+                ms(50);
+            }
+            let ok = ok(self);
+            self.check(what, ok);
+        }
+
         fn at(&self, x: f32, y: f32) -> (i32, i32) {
             let r = self.window();
             (r.x + x as i32, r.y + y as i32)
@@ -434,14 +457,11 @@ mod mac {
         let light = t.wait_light(Light::Mint, 5);
         t.check("shows the ready state", light);
 
-        let before = t.window().layer;
+        t.soon("the widget is on top", |t| t.window().layer > 0);
         t.click(Hit::Pin);
-        let after = t.window().layer;
+        t.soon("pin: off", |t| t.window().layer == 0);
         t.click(Hit::Pin);
-        t.check(
-            "pin switches always on top",
-            before > 0 && after == 0 && t.window().layer > 0,
-        );
+        t.soon("pin: on", |t| t.window().layer > 0);
 
         let r = t.window();
         let (w, h) = (r.w, r.h);
@@ -450,14 +470,14 @@ mod mac {
             (w, h) == (DEFAULT_W as i32, DEFAULT_H as i32),
         );
         drag((r.x + 24, r.y + h - 30), (r.x + 24 - 90, r.y + h - 30 - 70));
-        let m = t.window();
+        let m = t.settled();
         t.check(
             "dragging moves it",
             (m.x, m.y, m.w) == (r.x - 90, r.y - 70, w),
         );
         // The corner itself is round, and clicks go through where nothing is.
         drag((m.x + 9, m.y + 9), (m.x - 91, m.y - 41));
-        let b = t.window();
+        let b = t.settled();
         println!("  {m:?} {b:?}");
         t.check(
             "dragging a corner resizes it",
@@ -465,23 +485,23 @@ mod mac {
         );
         t.shot("resized");
         drag((b.x + 9, b.y + 9), (b.x + 109, b.y + 59));
-        let r = t.window();
+        let r = t.settled();
         t.check("it returns to the standard size", (r.w, r.h) == (w, h));
 
         t.click(Hit::Compact);
         ms(400);
-        let c = t.window();
+        let c = t.settled();
         t.shot("compact");
         t.check("compact view", c.w == PILL_W as i32);
         let e = layout::pill().hits[1].1.center();
         click(c.x + e.0 as i32, c.y + e.1 as i32);
         ms(400);
-        t.check("expands again", t.window().w == w);
+        t.soon("expands again", |t| t.window().w == w);
 
         t.click(Hit::Settings);
         ms(400);
         t.shot("settings");
-        let big = t.window();
+        let big = t.settled();
         let page = layout::settings_page(SETTINGS_W, SETTINGS_H, 0).hits;
         let on_page = |hit: Hit| {
             let (x, y) = page.iter().find(|h| h.0 == hit).unwrap().1.center();
@@ -498,10 +518,9 @@ mod mac {
         t.shot("shortcut");
         tap(F8);
         ms(400);
-        t.check(
-            "the finish shortcut can be changed",
-            saved(r#""stop_key": "F8""#),
-        );
+        t.soon("the finish shortcut can be changed", |_| {
+            saved(r#""stop_key": "F8""#)
+        });
         on_page(Hit::StartKey);
         ms(400);
         tap(49);
@@ -512,10 +531,9 @@ mod mac {
         );
         tap(F9);
         ms(400);
-        t.check(
-            "the start shortcut can be changed",
-            saved(r#""start_key": "F9""#),
-        );
+        t.soon("the start shortcut can be changed", |_| {
+            saved(r#""start_key": "F9""#)
+        });
         tap(49);
         ms(400);
         let now = field_text(pad);
@@ -539,16 +557,17 @@ mod mac {
         ms(500);
         println!("  settings: {}", std::fs::read_to_string(&file).unwrap());
         if !mic::list().is_empty() {
-            t.check(
-                "a microphone can be chosen",
-                !saved(r#""microphone": null"#),
-            );
+            t.soon("a microphone can be chosen", |_| {
+                !saved(r#""microphone": null"#)
+            });
         }
         on_page(Hit::Back);
         ms(400);
         t.check("the menu left the focus alone", front() == pad);
-        let r = t.window();
-        t.check("closing the settings shrinks it", (r.w, r.h) == (w, h));
+        t.soon("closing the settings shrinks it", |t| {
+            let r = t.window();
+            (r.w, r.h) == (w, h)
+        });
     }
 
     /// Installs "updates" into a copy of the app.

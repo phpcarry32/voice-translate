@@ -918,6 +918,10 @@ impl App {
     }
 
     fn mouse_up(&mut self, (x, y): (f32, f32)) {
+        // A busy system leaves out the last steps of a movement.
+        if matches!(self.drag, Drag::Move { .. } | Drag::Resize { .. }) {
+            self.mouse_move((x, y));
+        }
         let drag = std::mem::replace(&mut self.drag, Drag::None);
         match drag {
             Drag::Move { .. } | Drag::Resize { .. } => self.remember_place(),
