@@ -22,7 +22,7 @@ pub trait Process: Send {
 }
 
 pub fn arguments(profile: &Path, url: &str) -> Vec<String> {
-    vec![
+    let mut args: Vec<String> = vec![
         format!("--user-data-dir={}", profile.display()),
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
@@ -35,14 +35,17 @@ pub fn arguments(profile: &Path, url: &str) -> Vec<String> {
         "--disable-background-timer-throttling".into(),
         // Do not stay in the notification area after the window closes.
         "--disable-background-mode".into(),
-        // On a Mac a window made at the start would take the focus. The engine
-        // opens one in the background instead.
-        if cfg!(target_os = "macos") {
-            "--no-startup-window".into()
-        } else {
-            format!("--app={url}")
-        },
-    ]
+    ];
+    if cfg!(target_os = "macos") {
+        // A window made at the start would take the focus. The engine opens
+        // one in the background instead.
+        args.push("--no-startup-window".into());
+        // No search for TV sets, which macOS would ask the user about.
+        args.push("--disable-features=MediaRouter".into());
+    } else {
+        args.push(format!("--app={url}"));
+    }
+    args
 }
 
 #[cfg(target_os = "macos")]

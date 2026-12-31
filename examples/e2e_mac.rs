@@ -23,7 +23,7 @@ mod mac {
         CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
     };
     use objc2_core_graphics::*;
-    use objc2_foundation::NSData;
+    use objc2_foundation::{NSData, NSDate, NSRunLoop};
     use std::{
         io::{Read, Write},
         net::TcpListener,
@@ -264,6 +264,9 @@ mod mac {
     }
 
     fn front() -> i32 {
+        // The system only tells news to a program that listens.
+        let now = NSDate::dateWithTimeIntervalSinceNow(0.05);
+        NSRunLoop::currentRunLoop().runUntilDate(&now);
         input::front_pid().unwrap_or(0)
     }
 
@@ -360,6 +363,7 @@ mod mac {
                 out.join("form-profile").display()
             ))
             .args(["--no-first-run", "--no-default-browser-check"])
+            .arg("--disable-features=MediaRouter")
             .args(["--window-position=20,400", "--window-size=600,300"])
             .arg(format!("--app={address}"))
             .stderr(std::process::Stdio::null())

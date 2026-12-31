@@ -14,6 +14,7 @@ use objc2_core_graphics::{
 use objc2_foundation::NSString;
 use std::{
     ffi::c_void,
+    ptr::{null_mut, NonNull},
     time::{Duration, Instant},
 };
 
@@ -21,6 +22,27 @@ use std::{
 extern "C" {
     static kAXTrustedCheckOptionPrompt: &'static CFString;
     fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
+    fn AXUIElementCreateSystemWide() -> *mut CFType;
+    fn AXUIElementCopyAttributeValue(
+        element: *const CFType,
+        name: *const CFString,
+        out: *mut *mut CFType,
+    ) -> i32;
+    fn AXUIElementGetPid(element: *const CFType, pid: *mut i32) -> i32;
+}
+
+/// The process that gets the keys. This is not always the app in front: a
+/// question from the system takes them without coming to the front.
+fn keyboard_pid() -> Option<i32> {
+    unsafe {
+        let all = CFRetained::from_raw(NonNull::new(AXUIElementCreateSystemWide())?);
+        let name = CFString::from_static_str("AXFocusedApplication");
+        let mut out = null_mut();
+        AXUIElementCopyAttributeValue(&*all, &*name, &mut out);
+        let app = CFRetained::from_raw(NonNull::new(out)?);
+        let mut pid = 0;
+        (AXUIElementGetPid(&*app, &mut pid) == 0).then_some(pid)
+    }
 }
 
 /// Whether macOS lets us type into other apps. With `ask`, macOS shows its own
@@ -70,7 +92,10 @@ pub fn target() -> Option<Target> {
 /// Types the text if the target still has the focus. Returns false, having
 /// typed nothing, in every other case.
 pub fn insert(text: &str, space_after: bool, wanted: Target) -> bool {
-    let in_front = || target() == Some(wanted);
+    let in_front = || {
+        let elsewhere = |pid| pid as isize != wanted >> 32;
+        target() == Some(wanted) && !keyboard_pid().is_some_and(elsewhere)
+    };
     if !in_front() || !may_type(false) || !modifiers_released() || !in_front() {
         return false;
     }
