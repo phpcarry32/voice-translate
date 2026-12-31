@@ -19,9 +19,9 @@ pub const MIN_OPACITY: f32 = 0.6;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Microphone {
-    /// Identifier Windows gives the device.
+    /// Identifier the system gives the device.
     pub id: String,
-    /// Name Windows and Chrome both show.
+    /// Name the system and Chrome both show.
     pub name: String,
 }
 
@@ -41,7 +41,7 @@ pub struct Settings {
     pub start_key: String,
     /// Ends a recording; only active while recording. Empty turns it off.
     pub stop_key: String,
-    /// `None` follows the Windows default.
+    /// `None` follows the default of the system.
     pub microphone: Option<Microphone>,
     /// Type a space after the text, so the next sentence does not stick to it.
     pub space_after: bool,

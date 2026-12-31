@@ -60,9 +60,10 @@ const SNAPSHOT: &str = r#"(() => {
 
 /// Follows what the page itself does: whether speech recognition is still
 /// working on words, and which texts its translation requests were about. A slow
-/// answer to half a sentence must not be taken for the whole. The page always listens to the Windows default microphone; when
-/// the user chose another one, its audio track is handed to the recognition at
-/// the moment the page starts it. `NAME` is replaced by a JSON string or null.
+/// answer to half a sentence must not be taken for the whole. The page always
+/// listens to the default microphone of the system; when the user chose another
+/// one, its audio track is handed to the recognition at the moment the page
+/// starts it. `NAME` is replaced by a JSON string or null.
 const PREPARE: &str = r#"((name) => {
   if (!window.__voiceTranslateRequests) {
     const requests = window.__voiceTranslateRequests = [];
