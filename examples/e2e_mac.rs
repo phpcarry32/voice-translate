@@ -647,6 +647,9 @@ mod mac {
             println!("  TextEdit: {text}");
             t.check("en-bn: Bangla text in TextEdit", ok && bangla(&text) > 15);
             t.check("en-bn: inserted once", text.matches("সকাল").count() == 1);
+        } else {
+            // The other steps would only wait for the same thing again.
+            return;
         }
         ms(2500);
 
