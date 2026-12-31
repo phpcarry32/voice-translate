@@ -140,9 +140,15 @@ mod mac {
     }
 
     fn tap(code: u16) {
+        // A real keyboard marks its F keys like this.
+        let f_key = matches!(code, F8 | F9);
+        press(code, if f_key { 0x80_0000 } else { 0 });
+    }
+
+    fn press(code: u16, flags: u64) {
         for down in [true, false] {
             let e = CGEvent::new_keyboard_event(None, code, down);
-            CGEvent::set_flags(e.as_deref(), CGEventFlags(0));
+            CGEvent::set_flags(e.as_deref(), CGEventFlags(flags));
             CGEvent::post(CGEventTapLocation::HIDEventTap, e.as_deref());
             ms(40);
         }
@@ -487,6 +493,12 @@ mod mac {
         let r = t.settled();
         t.check("it returns to the standard size", (r.w, r.h) == (w, h));
 
+        // Ctrl+Shift+Space, the shortcut of a new installation.
+        press(49, 0x4_0000 | 0x2_0000);
+        t.soon("the usual shortcut starts", |t| t.light() != Light::Mint);
+        tap(ESCAPE);
+        t.soon("Esc cancels it", |t| t.light() == Light::Mint);
+
         t.click(Hit::Compact);
         ms(400);
         let c = t.settled();
@@ -568,6 +580,11 @@ mod mac {
             (r.w, r.h) == (w, h)
         });
         t.soon("ready again", |t| t.light() == Light::Mint);
+        press(F9, 0);
+        ms(700);
+        println!("  F9 without the mark: {:?}", t.light());
+        tap(ESCAPE);
+        ms(1000);
         tap(F9);
         t.soon("the new shortcut starts", |t| t.light() != Light::Mint);
         t.shot("starting");
