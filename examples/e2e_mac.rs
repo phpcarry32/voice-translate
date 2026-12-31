@@ -28,7 +28,7 @@ mod mac {
         io::{Read, Write},
         net::TcpListener,
         path::{Path, PathBuf},
-        process::{Child, Command},
+        process::Command,
         ptr::NonNull,
         sync::{Arc, Mutex},
         thread::sleep,
@@ -36,7 +36,7 @@ mod mac {
     };
     use voice_translate::{
         layout::{self, Hit},
-        mac::{browser, input, mic, sys, updater},
+        mac::{input, mic, sys, updater},
         mode::Mode,
         settings::{DEFAULT_H, DEFAULT_W, PILL_W, SETTINGS_H, SETTINGS_W},
     };
@@ -276,7 +276,7 @@ mod mac {
                 ms(40);
             }
             println!("  the button is {:?}, not {l:?}", self.light());
-            self.shot("unexpected");
+            self.shot(&format!("unexpected-{l:?}"));
             false
         }
 
@@ -329,7 +329,7 @@ mod mac {
 
     /// A page that reports what is in its text field.
     struct Form {
-        chrome: Child,
+        pid: i32,
         text: Arc<Mutex<String>>,
     }
 
@@ -380,25 +380,29 @@ mod mac {
                 );
             }
         });
-        let chrome = Command::new(browser::find().expect("Chrome is installed"))
-            .arg(format!(
-                "--user-data-dir={}",
-                out.join("form-profile").display()
-            ))
+        // Through "open", so that Chrome answers for itself and not the test.
+        let profile = out.join("form-profile");
+        Command::new("open")
+            .args(["-na", "Google Chrome", "--args"])
+            .arg(format!("--user-data-dir={}", profile.display()))
             .args(["--no-first-run", "--no-default-browser-check"])
             .arg("--disable-features=MediaRouter")
             .args(["--window-position=20,400", "--window-size=600,300"])
             .arg(format!("--app={address}"))
-            .stderr(std::process::Stdio::null())
-            .spawn()
+            .status()
             .unwrap();
-        let pid = chrome.id() as i32;
+        let pid = until("Chrome", 20, || {
+            pid_of(&format!(
+                "MacOS/Google Chrome --user-data-dir={}",
+                profile.display()
+            ))
+        });
         until("the form", 30, || {
             windows_of(pid).into_iter().find(|w| w.layer == 0)
         });
         ms(2500);
         activate(pid);
-        Form { chrome, text }
+        Form { pid, text }
     }
 
     fn start(app: &Path) -> i32 {
@@ -680,8 +684,8 @@ mod mac {
         }
         ms(2500);
 
-        let mut form = form(&t.out);
-        let page = form.chrome.id() as i32;
+        let form = form(&t.out);
+        let page = form.pid;
         let shared = form.text.clone();
         let filled = || settled(|| shared.lock().unwrap().clone());
         t.click(Hit::Mode(Mode::BnEn));
@@ -736,7 +740,7 @@ mod mac {
             t.check("moved: copy works", bangla(&copied) > 15);
             t.click(Hit::Mode(Mode::EnBn));
         }
-        let _ = form.chrome.kill();
+        shell("kill", &[&form.pid.to_string()]);
         activate(pad);
 
         if record(t, "escape", &wavs.join("en.wav"), pad) {
