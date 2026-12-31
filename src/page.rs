@@ -123,7 +123,7 @@ const PREPARE: &str = r#"((name) => {
       const track = stream.getAudioTracks()[0];
       this.addEventListener('end', () => track.stop(), { once: true });
       start.call(this, track);
-    })().catch(() => { window.__voiceTranslateMicError = true; });
+    })().catch(async e => { window.__voiceTranslateMicError = true; window.__vtDebug = String(e) + ' ' + JSON.stringify((await navigator.mediaDevices.enumerateDevices()).map(d => [d.kind, d.label])) + JSON.stringify([document.visibilityState, (await navigator.permissions.query({name:'microphone'})).state]); });
   };
   return 'ok';
 })(NAME)"#;
