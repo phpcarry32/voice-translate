@@ -131,13 +131,13 @@ const PREPARE: &str = r#"((name) => {
       // A Chrome that has just started may not know its microphones yet.
       for (let tries = 1; !track; tries++) {
         try { track = await open(); } catch (e) {
-          if (tries === 12) throw e;
+          (window.__vtTries ||= []).push(String(e)); if (tries === 12) throw e;
           await new Promise(r => setTimeout(r, 300));
         }
       }
       this.addEventListener('end', () => track.stop(), { once: true });
       start.call(this, track);
-    })().catch(() => { window.__voiceTranslateMicError = true; }).finally(() => { starting = false; });
+    })().catch(async e => { window.__voiceTranslateMicError = true; window.__vtDebug = String(e) + JSON.stringify((await navigator.mediaDevices.enumerateDevices()).map(d => [d.kind, d.label])); }).finally(() => { starting = false; });
   };
   return 'ok';
 })(NAME)"#;

@@ -76,6 +76,9 @@ jobs:
           python -m piper -m bn_BD-google-medium -f wav/bn.wav -i bn.txt
       - run: scripts/allow-mac.sh
       - run: target/release/examples/e2e_mac "dist/Voice Translate.app" pictures wav
+      - name: Temporary debug
+        if: always()
+        run: cat /tmp/vt-debug.txt || true
       - name: Temporary pictures
         if: always()
         run: |
