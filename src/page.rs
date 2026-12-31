@@ -104,6 +104,7 @@ const PREPARE: &str = r#"((name) => {
   if (p.__voiceTranslateStart) return 'ok';
   const start = p.__voiceTranslateStart = p.start;
   const followed = new WeakSet();
+  let starting = false;
   p.start = function () {
     if (!followed.has(this)) {
       followed.add(this);
@@ -114,16 +115,29 @@ const PREPARE: &str = r#"((name) => {
     }
     const wanted = window.__voiceTranslateMic;
     if (!wanted) return start.call(this);
-    (async () => {
+    // The engine clicks again when nothing seems to happen.
+    if (starting) return;
+    starting = true;
+    const open = async () => {
       const all = await navigator.mediaDevices.enumerateDevices();
       const device = all.find(d => d.kind === 'audioinput' && d.label.startsWith(wanted));
       if (!device) throw new Error('not found');
       const stream = await navigator.mediaDevices.getUserMedia(
         { audio: { deviceId: { exact: device.deviceId } } });
-      const track = stream.getAudioTracks()[0];
+      return stream.getAudioTracks()[0];
+    };
+    (async () => {
+      let track;
+      // A Chrome that has just started may not know its microphones yet.
+      for (let tries = 1; !track; tries++) {
+        try { track = await open(); } catch (e) {
+          if (tries === 12) throw e;
+          await new Promise(r => setTimeout(r, 300));
+        }
+      }
       this.addEventListener('end', () => track.stop(), { once: true });
       start.call(this, track);
-    })().catch(() => { window.__voiceTranslateMicError = true; });
+    })().catch(() => { window.__voiceTranslateMicError = true; }).finally(() => { starting = false; });
   };
   return 'ok';
 })(NAME)"#;
