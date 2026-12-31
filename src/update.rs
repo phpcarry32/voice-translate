@@ -174,7 +174,7 @@ mod tests {
         let j = json("v0.2.0", DOWNLOADS, &[EXE, CHECKSUM]);
         let r = newer_release(&j, &v("0.1.0")).unwrap().unwrap();
         assert_eq!(r.version, v("0.2.0"));
-        assert!(r.exe_url.ends_with("/v0.2.0/voice-translate.exe"));
+        assert!(r.exe_url.ends_with(&format!("/v0.2.0/{EXE}")));
         assert_eq!(newer_release(&j, &v("0.2.0")), Ok(None));
         assert_eq!(newer_release(&j, &v("0.3.0")), Ok(None));
     }
