@@ -224,23 +224,6 @@ impl Worker {
             .ok_or(End::Problem(Problem::ChromeClosed))
     }
 
-    fn debug(&mut self) {
-        use std::io::Write;
-        if let Some(b) = &mut self.browser {
-            let d = b.client.call(
-                "Runtime.evaluate",
-                json!({"expression":"JSON.stringify([window.__vtTries, window.__vtDebug])"}),
-            );
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .append(true)
-                .create(true)
-                .open("/tmp/vt-debug.txt")
-            {
-                let _ = writeln!(f, "vtdebug {d:?}");
-            }
-        }
-    }
-
     fn session(&mut self, mode: Mode, microphone: Option<&str>) -> Result<(), End> {
         self.emit(EngineEvent::Starting);
         self.open(mode)?;
@@ -255,8 +238,6 @@ impl Worker {
         let mut again = Instant::now() + CLICK_AGAIN;
         while snap.mic != Mic::On {
             if snap.mic_error {
-                thread::sleep(Duration::from_millis(500));
-                self.debug();
                 return Err(End::Problem(Problem::ChosenMicMissing));
             }
             // The button can be visible a little before the page reacts to it.
@@ -272,7 +253,6 @@ impl Worker {
             }
             snap = self.browser()?.snapshot(mode)?;
         }
-        self.debug();
         self.emit(EngineEvent::Listening);
 
         let mut settler = Settler::new(mode.needs_translation(), Instant::now());
