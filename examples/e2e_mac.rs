@@ -28,7 +28,7 @@ mod mac {
         io::{Read, Write},
         net::TcpListener,
         path::{Path, PathBuf},
-        process::Command,
+        process::{Child, Command},
         ptr::NonNull,
         sync::{Arc, Mutex},
         thread::sleep,
@@ -36,7 +36,7 @@ mod mac {
     };
     use voice_translate::{
         layout::{self, Hit},
-        mac::{input, mic, sys, updater},
+        mac::{browser, input, mic, sys, updater},
         mode::Mode,
         settings::{DEFAULT_H, DEFAULT_W, PILL_W, SETTINGS_H, SETTINGS_W},
     };
@@ -329,7 +329,7 @@ mod mac {
 
     /// A page that reports what is in its text field.
     struct Form {
-        pid: i32,
+        chrome: Child,
         text: Arc<Mutex<String>>,
     }
 
@@ -380,29 +380,24 @@ mod mac {
                 );
             }
         });
-        // Through "open", so that Chrome answers for itself and not the test.
-        let profile = out.join("form-profile");
-        Command::new("open")
-            .args(["-na", "Google Chrome", "--args"])
-            .arg(format!("--user-data-dir={}", profile.display()))
+        let chrome = Command::new(browser::find().expect("Chrome is installed"))
+            .arg(format!(
+                "--user-data-dir={}",
+                out.join("form-profile").display()
+            ))
             .args(["--no-first-run", "--no-default-browser-check"])
             .arg("--disable-features=MediaRouter")
             .args(["--window-position=20,400", "--window-size=600,300"])
             .arg(format!("--app={address}"))
-            .status()
+            .spawn()
             .unwrap();
-        let pid = until("Chrome", 20, || {
-            pid_of(&format!(
-                "MacOS/Google Chrome --user-data-dir={}",
-                profile.display()
-            ))
-        });
+        let pid = chrome.id() as i32;
         until("the form", 30, || {
             windows_of(pid).into_iter().find(|w| w.layer == 0)
         });
         ms(2500);
         activate(pid);
-        Form { pid, text }
+        Form { chrome, text }
     }
 
     fn start(app: &Path) -> i32 {
@@ -572,6 +567,16 @@ mod mac {
             let r = t.window();
             (r.w, r.h) == (w, h)
         });
+        t.soon("ready again", |t| t.light() == Light::Mint);
+        tap(F9);
+        t.soon("the new shortcut starts", |t| t.light() != Light::Mint);
+        t.shot("starting");
+        tap(ESCAPE);
+        t.soon("Esc cancels", |t| t.light() == Light::Mint);
+        tap(F9);
+        t.soon("the shortcut starts again", |t| t.light() != Light::Mint);
+        tap(ESCAPE);
+        t.soon("Esc cancels again", |t| t.light() == Light::Mint);
     }
 
     /// Installs "updates" into a copy of the app.
@@ -684,8 +689,16 @@ mod mac {
         }
         ms(2500);
 
-        let form = form(&t.out);
-        let page = form.pid;
+        // This Chrome makes macOS ask a question in the middle of the screen, in
+        // the name of the program that runs the test. Keep the widget beside it.
+        let r = t.window();
+        drag(
+            (r.x + 24, r.y + r.h - 30),
+            (r.x + 24 + 655 - r.x, r.y + r.h - 30),
+        );
+        t.settled();
+        let mut form = form(&t.out);
+        let page = form.chrome.id() as i32;
         let shared = form.text.clone();
         let filled = || settled(|| shared.lock().unwrap().clone());
         t.click(Hit::Mode(Mode::BnEn));
@@ -740,7 +753,8 @@ mod mac {
             t.check("moved: copy works", bangla(&copied) > 15);
             t.click(Hit::Mode(Mode::EnBn));
         }
-        shell("kill", &[&form.pid.to_string()]);
+        let _ = form.chrome.kill();
+        let _ = form.chrome.wait();
         activate(pad);
 
         if record(t, "escape", &wavs.join("en.wav"), pad) {
