@@ -74,7 +74,7 @@ pub fn actions(phase: Phase, has_text: bool, update: bool) -> Vec<Action> {
         Phase::Error(p) => {
             match p {
                 Problem::ChromeMissing => a.push(Action::GetChrome),
-                Problem::MicBlockedByWindows => a.push(Action::MicSettings),
+                Problem::MicBlockedBySystem | Problem::TypingBlocked => a.push(Action::MicSettings),
                 _ => {}
             }
             a.push(Action::Retry);

@@ -73,7 +73,7 @@ pub fn check(chosen: Option<&Microphone>) -> Option<Problem> {
         || denied(HKEY_CURRENT_USER, KEY)
         || denied(HKEY_CURRENT_USER, &format!(r"{KEY}\NonPackaged"))
     {
-        return Some(Problem::MicBlockedByWindows);
+        return Some(Problem::MicBlockedBySystem);
     }
     let missing = match chosen {
         Some(_) => Problem::ChosenMicMissing,

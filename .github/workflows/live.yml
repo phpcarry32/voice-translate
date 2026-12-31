@@ -5,7 +5,7 @@ name: Live check
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['src/**', 'examples/e2e.rs', '.github/workflows/live.yml']
+    paths: ['src/**', 'examples/e2e*.rs', '.github/workflows/live.yml']
 permissions:
   contents: read
 concurrency:
@@ -41,4 +41,43 @@ jobs:
         if: always()
         with:
           name: live-pictures
+          path: pictures/*.png
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: live-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Virtual audio cable
+        run: |
+          brew install blackhole-2ch switchaudio-osx
+          sudo killall coreaudiod || true
+          sleep 5
+          SwitchAudioSource -a
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+      - run: scripts/package-mac.sh
+      - run: cargo build --locked --release --example e2e_mac
+      - name: Make synthetic speech
+        run: |
+          mkdir wav
+          pip install -q piper-tts
+          for v in en_US-lessac-medium bn_BD-google-medium; do python -m piper.download_voices $v; done
+          python -m piper -m en_US-lessac-medium -f wav/en.wav -- "Good morning. How are you today? I would like to drink a cup of tea."
+          echo "আপনি কেমন আছেন? আমি এক কাপ চা খেতে চাই।" > bn.txt
+          python -m piper -m bn_BD-google-medium -f wav/bn.wav -i bn.txt
+      - run: scripts/allow-mac.sh
+      - run: target/release/examples/e2e_mac "dist/Voice Translate.app" pictures wav
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-pictures-mac
           path: pictures/*.png

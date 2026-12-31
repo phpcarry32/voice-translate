@@ -39,4 +39,7 @@ pub fn arguments(profile: &Path, url: &str) -> Vec<String> {
     ]
 }
 
+#[cfg(target_os = "macos")]
+pub use crate::mac::browser::{find, launch};
+#[cfg(windows)]
 pub use crate::win::browser::{find, launch};

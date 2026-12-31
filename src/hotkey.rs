@@ -6,7 +6,7 @@ pub struct Hotkey {
     pub alt: bool,
     pub shift: bool,
     pub win: bool,
-    /// Windows virtual-key code.
+    /// Windows virtual-key code, on a Mac too.
     pub vk: u16,
 }
 
@@ -24,10 +24,11 @@ const NAMED: &[(&str, u16)] = &[
 ];
 
 impl Hotkey {
+    /// On a Mac, Ctrl+Option+Space already switches the keyboard language.
     pub const DEFAULT: Hotkey = Hotkey {
         ctrl: true,
-        alt: true,
-        shift: false,
+        alt: cfg!(not(target_os = "macos")),
+        shift: cfg!(target_os = "macos"),
         win: false,
         vk: 0x20,
     };
@@ -67,9 +68,9 @@ impl Hotkey {
             }
             match part.to_ascii_lowercase().as_str() {
                 "ctrl" => k.ctrl = true,
-                "alt" => k.alt = true,
+                "alt" | "option" => k.alt = true,
                 "shift" => k.shift = true,
-                "win" => k.win = true,
+                "win" | "cmd" => k.win = true,
                 p => k.vk = key_code(p)?,
             }
         }
@@ -103,13 +104,24 @@ fn key_name(vk: u16) -> Option<String> {
     }
 }
 
+const ALT: &str = if cfg!(target_os = "macos") {
+    "Option+"
+} else {
+    "Alt+"
+};
+const WIN: &str = if cfg!(target_os = "macos") {
+    "Cmd+"
+} else {
+    "Win+"
+};
+
 impl std::fmt::Display for Hotkey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for (on, name) in [
             (self.ctrl, "Ctrl+"),
-            (self.alt, "Alt+"),
+            (self.alt, ALT),
             (self.shift, "Shift+"),
-            (self.win, "Win+"),
+            (self.win, WIN),
         ] {
             if on {
                 f.write_str(name)?;
@@ -123,12 +135,23 @@ impl std::fmt::Display for Hotkey {
 mod tests {
     use super::*;
 
+    /// Modifier names differ, the rest is the same.
+    fn native(s: &str) -> String {
+        s.replace("Alt+", ALT).replace("Win+", WIN)
+    }
+
     #[test]
     fn round_trips() {
         for s in ["Ctrl+Alt+Space", "Ctrl+Shift+V", "F9", "Win+F24", "Alt+7"] {
-            assert_eq!(Hotkey::parse(s).unwrap().to_string(), s);
+            assert_eq!(Hotkey::parse(s).unwrap().to_string(), native(s));
+            assert_eq!(Hotkey::parse(&native(s)), Hotkey::parse(s));
         }
-        assert_eq!(Hotkey::parse("ctrl + alt + space"), Some(Hotkey::DEFAULT));
+        let default = if cfg!(target_os = "macos") {
+            "ctrl + shift + space"
+        } else {
+            "ctrl + alt + space"
+        };
+        assert_eq!(Hotkey::parse(default), Some(Hotkey::DEFAULT));
     }
 
     #[test]

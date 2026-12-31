@@ -2,7 +2,7 @@
 //! Google Translate page. Needs Chrome, Python and OpenSSL:
 //!
 //! `cargo test --test engine -- --ignored --test-threads 1`
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "macos"))]
 
 use std::{
     fs,
@@ -33,7 +33,7 @@ fn start(scenario: &str, serve: bool) -> Run {
     fs::create_dir_all(&dir).unwrap();
     let (server, port) = if serve {
         let mock = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/mock/server.py");
-        let child = Command::new("python")
+        let child = Command::new(if cfg!(windows) { "python" } else { "python3" })
             .arg(mock)
             .arg(scenario)
             .arg(&dir)
@@ -203,11 +203,18 @@ fn closed_window_is_reported_and_reopened() {
         r.go(session);
         r.listen();
         // Matches only the Chrome that uses this test's own profile folder.
+        let profile = r.dir.file_name().unwrap().to_string_lossy();
+        if cfg!(target_os = "macos") {
+            let args = ["-9", "-f", &format!("user-data-dir=.*{profile}")];
+            Command::new("pkill").args(args).status().unwrap();
+            assert_eq!(r.step(), E::Failed(Problem::ChromeClosed));
+            continue;
+        }
         let script = format!(
             "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | \
              Where-Object {{ $_.CommandLine -like '*{}*' }} | \
              ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}",
-            r.dir.file_name().unwrap().to_string_lossy()
+            profile
         );
         let args = ["-NoProfile", "-Command", &script];
         Command::new("powershell").args(args).status().unwrap();

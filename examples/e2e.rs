@@ -12,6 +12,9 @@ fn main() {
     win::run();
 }
 
+#[cfg(not(windows))]
+fn main() {}
+
 #[cfg(windows)]
 mod win {
     use std::{

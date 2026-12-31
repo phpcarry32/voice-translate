@@ -2,7 +2,8 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, claude/gracious-feynman-c1k4fe]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -47,4 +48,38 @@ jobs:
         if: always()
         with:
           name: pictures
+          path: pictures/*.png
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Engine against a stand-in page
+        run: cargo test --locked --test engine -- --ignored --test-threads 1
+      - run: scripts/package-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-translate-mac
+          path: dist/voice-translate-mac.zip*
+          if-no-files-found: error
+      - run: cargo build --locked --release --examples
+      - name: Render every state
+        run: target/release/examples/shots pictures
+      - name: Allow the app what a user allows
+        run: scripts/allow-mac.sh
+      - name: Use the real window
+        run: target/release/examples/e2e_mac "dist/Voice Translate.app" pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-mac
           path: pictures/*.png

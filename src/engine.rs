@@ -30,7 +30,12 @@ const CAUGHT_UP_PENDING: Duration = Duration::from_millis(1500);
 /// For someone who goes on speaking after finishing.
 const CATCH_UP_MAX: Duration = Duration::from_secs(5);
 /// Chrome is closed after this long without use, to give its memory back.
-const IDLE_CLOSE: Duration = Duration::from_secs(5 * 60);
+const IDLE_CLOSE: Duration = Duration::from_secs(if cfg!(target_os = "macos") {
+    // While it runs, macOS may open links from other apps in it.
+    60
+} else {
+    5 * 60
+});
 
 #[derive(Debug)]
 pub enum Command {

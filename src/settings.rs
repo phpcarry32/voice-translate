@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(s.mode, Mode::BnBn);
         assert_eq!(s.size, (MIN_W, MAX_H));
         assert_eq!(s.opacity, MIN_OPACITY);
-        assert_eq!(s.start_key, "Ctrl+Alt+Space");
+        assert_eq!(s.start_key, Hotkey::DEFAULT.to_string());
         assert_eq!(s.stop_key, "Space");
         fs::remove_dir_all(dir).unwrap();
     }

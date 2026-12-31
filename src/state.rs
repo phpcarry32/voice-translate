@@ -15,7 +15,9 @@ pub enum Problem {
     ChromeClosed,
     NoMicrophone,
     ChosenMicMissing,
-    MicBlockedByWindows,
+    MicBlockedBySystem,
+    /// macOS wants the user to allow typing into other apps.
+    TypingBlocked,
     MicBlockedInChrome,
     NoSpeech,
     Offline,
@@ -31,7 +33,9 @@ impl Problem {
             Problem::ChromeClosed => "The Chrome window was closed",
             Problem::NoMicrophone => "No microphone found",
             Problem::ChosenMicMissing => "Microphone not connected",
-            Problem::MicBlockedByWindows => "Windows blocks the microphone",
+            Problem::MicBlockedBySystem if cfg!(windows) => "Windows blocks the microphone",
+            Problem::MicBlockedBySystem => "Microphone not allowed yet",
+            Problem::TypingBlocked => "Typing not allowed yet",
             Problem::MicBlockedInChrome => "Voice input did not start",
             Problem::NoSpeech => "No speech heard",
             Problem::Offline => "No internet connection",
@@ -47,7 +51,15 @@ impl Problem {
             Problem::ChromeClosed => "Press the microphone to open it again.",
             Problem::NoMicrophone => "Connect a microphone and try again.",
             Problem::ChosenMicMissing => "Connect it, or choose another one in the settings.",
-            Problem::MicBlockedByWindows => "Allow desktop apps in Windows privacy settings.",
+            Problem::MicBlockedBySystem if cfg!(windows) => {
+                "Allow desktop apps in Windows privacy settings."
+            }
+            Problem::MicBlockedBySystem => {
+                "Turn on Voice Translate under Privacy & Security, Microphone."
+            }
+            Problem::TypingBlocked => {
+                "Turn on Voice Translate under Privacy & Security, Accessibility."
+            }
             Problem::MicBlockedInChrome => "Another app may be using the microphone.",
             Problem::NoSpeech => "Check the microphone in the settings.",
             Problem::Offline => "Check your connection and try again.",

@@ -1,5 +1,6 @@
 //! Downloading and installing updates from this project's GitHub releases.
 
+pub use crate::update::Status;
 use crate::update::{self, Release};
 use crate::version::Version;
 use std::{fs, path::Path, process::Command};
@@ -9,18 +10,6 @@ use windows::{
 };
 
 const MAX_EXE: usize = 64 << 20;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Status {
-    Idle,
-    Checking,
-    UpToDate,
-    Available(Release),
-    Installing,
-    /// The new version is in place and has been started.
-    Restarting,
-    Failed(String),
-}
 
 struct Handle(*mut core::ffi::c_void);
 

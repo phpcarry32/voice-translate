@@ -4,8 +4,7 @@ use super::{
     glass::{self, Glass},
     input, mic, sys, tray,
     tray::{MenuState, Tray},
-    ui::{self, Page, View},
-    updater,
+    ui, updater,
 };
 use crate::{
     engine::{Command, Engine},
@@ -13,6 +12,7 @@ use crate::{
     layout::{self, Action, Hit, Hits, Switch},
     settings::{self, Area, Settings, MIN_OPACITY, PILL_H, PILL_W, SETTINGS_H, SETTINGS_W},
     state::{Effect, Event, Machine, Phase},
+    ui::{Page, View, LEVELS, RADIUS},
     update,
 };
 use std::{
@@ -350,7 +350,7 @@ impl App {
         let radius = if self.settings.compact {
             h as f32 / 2.0
         } else {
-            ui::RADIUS * self.dpi / 96.0
+            RADIUS * self.dpi / 96.0
         };
         if self.glass.resize(w as u32, h as u32, radius).is_err() {
             self.rebuild_glass();
@@ -494,7 +494,7 @@ impl App {
             let radius = if self.settings.compact {
                 h as f32 / 2.0
             } else {
-                ui::RADIUS * self.dpi / 96.0
+                RADIUS * self.dpi / 96.0
             };
             let _ = self.glass.resize(w as u32, h as u32, radius);
         }
@@ -538,7 +538,7 @@ impl App {
                 if self.level_at.elapsed() >= Duration::from_millis(45) {
                     self.level_at = Instant::now();
                     self.levels.push_front(m.level());
-                    self.levels.truncate(ui::LEVELS);
+                    self.levels.truncate(LEVELS);
                     self.levels.make_contiguous();
                 }
             }

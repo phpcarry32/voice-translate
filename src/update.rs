@@ -13,14 +13,32 @@ pub const REPOSITORY: &str = "phpcarry32/voice-translate";
 pub const LATEST_RELEASE: &str =
     "https://api.github.com/repos/phpcarry32/voice-translate/releases/latest";
 const DOWNLOADS: &str = "https://github.com/phpcarry32/voice-translate/releases/download/";
+#[cfg(not(target_os = "macos"))]
 const EXE: &str = "voice-translate.exe";
+#[cfg(not(target_os = "macos"))]
 const CHECKSUM: &str = "voice-translate.exe.sha256";
+#[cfg(target_os = "macos")]
+const EXE: &str = "voice-translate-mac.zip";
+#[cfg(target_os = "macos")]
+const CHECKSUM: &str = "voice-translate-mac.zip.sha256";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub version: Version,
     pub exe_url: String,
     pub checksum_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    Idle,
+    Checking,
+    UpToDate,
+    Available(Release),
+    Installing,
+    /// The new version is in place and has been started.
+    Restarting,
+    Failed(String),
 }
 
 /// Returns the release when it is newer than `current` and complete.
@@ -78,22 +96,39 @@ pub fn verify_checksum(data: &[u8], checksum_file: &str) -> bool {
 }
 
 pub fn staged_path(exe: &Path) -> PathBuf {
-    exe.with_extension("new.exe")
+    exe.with_extension(if cfg!(target_os = "macos") {
+        "new.app"
+    } else {
+        "new.exe"
+    })
 }
 
 pub fn backup_path(exe: &Path) -> PathBuf {
-    exe.with_extension("old.exe")
+    exe.with_extension(if cfg!(target_os = "macos") {
+        "old.app"
+    } else {
+        "old.exe"
+    })
+}
+
+/// A program is a file on Windows and a folder on a Mac.
+pub fn remove(path: &Path) -> io::Result<()> {
+    if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
 }
 
 /// Puts the staged file in place of `exe`. Windows lets a running program be
 /// renamed, so the old file is kept as a backup and restored on failure.
 pub fn swap(exe: &Path) -> io::Result<()> {
     let (staged, backup) = (staged_path(exe), backup_path(exe));
-    if !staged.is_file() {
+    if !staged.exists() {
         return Err(io::ErrorKind::NotFound.into());
     }
     if backup.exists() {
-        fs::remove_file(&backup)?;
+        remove(&backup)?;
     }
     fs::rename(exe, &backup)?;
     fs::rename(&staged, exe).inspect_err(|_| {
@@ -104,17 +139,17 @@ pub fn swap(exe: &Path) -> io::Result<()> {
 /// Undoes [`swap`].
 pub fn roll_back(exe: &Path) -> io::Result<()> {
     let backup = backup_path(exe);
-    if !backup.is_file() {
+    if !backup.exists() {
         return Err(io::ErrorKind::NotFound.into());
     }
     // A running program can be renamed but not deleted.
     let failed = staged_path(exe);
-    let _ = fs::remove_file(&failed);
+    let _ = remove(&failed);
     if exe.exists() {
         fs::rename(exe, &failed)?;
     }
     fs::rename(backup, exe)?;
-    let _ = fs::remove_file(failed);
+    let _ = remove(&failed);
     Ok(())
 }
 
