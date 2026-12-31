@@ -61,6 +61,15 @@ jobs:
         run: |
           cd dist
           for f in *.sha256; do sha256sum --check <(tr -d '\r' < "$f"); done
+          # A release made on the GitHub page, which also makes the tag, only
+          # gets the files. Checksums go last: updates wait for them.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              voice-translate.exe voice-translate-mac.zip
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+              voice-translate.exe.sha256 voice-translate-mac.zip.sha256
+            exit
+          fi
           case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
           # Created as a draft first, so nobody sees a release without its files.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft $pre \
