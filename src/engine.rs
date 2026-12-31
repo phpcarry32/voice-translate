@@ -238,9 +238,6 @@ impl Worker {
         let mut again = Instant::now() + CLICK_AGAIN;
         while snap.mic != Mic::On {
             if snap.mic_error {
-                thread::sleep(Duration::from_millis(500));
-                let d = self.browser()?.client.call("Runtime.evaluate", json!({"expression":"window.__vtDebug"}));
-                let _ = std::fs::write("/tmp/vt-debug.txt", format!("{d:?}"));
                 return Err(End::Problem(Problem::ChosenMicMissing));
             }
             // The button can be visible a little before the page reacts to it.
